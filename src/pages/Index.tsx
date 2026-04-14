@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import HeroSection from "@/components/HeroSection";
 import CategoryFilter from "@/components/CategoryFilter";
-import FeaturedVendors from "@/components/FeaturedVendors";
 import VendorCard from "@/components/VendorCard";
 import { type Vendor, type VendorCategory, eventInfo } from "@/data/vendors";
 import { Helmet } from "react-helmet-async";
@@ -62,7 +61,6 @@ const Index = () => {
 
       <div className="min-h-screen bg-background">
         <HeroSection searchQuery={searchQuery} onSearchChange={setSearchQuery} />
-        <FeaturedVendors vendors={vendors} />
 
         <section className="container py-12">
           <h2 className="font-display text-2xl md:text-3xl font-bold text-foreground text-center mb-6">

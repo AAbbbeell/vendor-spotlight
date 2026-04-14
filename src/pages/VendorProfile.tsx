@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { ArrowLeft, Phone, Mail, Globe, MapPin, ExternalLink, MessageCircle } from "lucide-react";
+import { ArrowLeft, Phone, Mail, Globe, MapPin, ExternalLink, MessageCircle, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { categories, type Vendor } from "@/data/vendors";
 import { Helmet } from "react-helmet-async";
 import { fetchVendorBySlug } from "@/lib/vendor-store";
+import { toast } from "sonner";
 
 const SocialIcon = ({ platform }: { platform: string }) => {
   const icons: Record<string, string> = {
@@ -72,15 +73,15 @@ const VendorProfile = () => {
   const mapsUrl = `https://www.google.com/maps?q=${vendor.location.lat},${vendor.location.lng}`;
   const embedUrl = `https://www.google.com/maps/embed/v1/place?key=AIzaSyBFw0Qbyq9zTFTd-tUY6dZWTgaQzuU17R8&q=${vendor.location.lat},${vendor.location.lng}&zoom=15`;
   const whatsappUrl = `https://wa.me/${vendor.whatsapp.replace(/\+/g, "")}`;
-  const shareText = `Check out ${vendor.name} at The Grand Market 2026!`;
-  const pageUrl = `https://example.com/vendor/${vendor.slug}`;
+  const shareText = `Check out ${vendor.name} at NAUS ONDO Food Drive!`;
+  const pageUrl = `https://naus-food-drive.abconnecttech.com/vendor/${vendor.slug}`;
 
   return (
     <>
       <Helmet>
-        <title>{vendor.name} | The Grand Market 2026</title>
+        <title>{vendor.name} | NAUS ONDO Food Drive</title>
         <meta name="description" content={`${vendor.tagline} — ${vendor.description.slice(0, 120)}`} />
-        <meta property="og:title" content={`${vendor.name} — The Grand Market 2026`} />
+        <meta property="og:title" content={`${vendor.name} — NAUS ONDO Food Drive`} />
         <meta property="og:description" content={vendor.tagline} />
         <meta property="og:image" content={vendor.banner} />
         <meta property="og:url" content={pageUrl} />
@@ -115,7 +116,7 @@ const VendorProfile = () => {
                   {vendor.name}
                 </h1>
                 {vendor.featured && (
-                  <Badge className="bg-primary text-primary-foreground border-0">⭐ Featured</Badge>
+                  <Badge className="bg-primary text-primary-foreground border-0"> Featured</Badge>
                 )}
               </div>
               <p className="text-lg text-muted-foreground mt-1">{vendor.tagline}</p>
@@ -238,15 +239,27 @@ const VendorProfile = () => {
             {/* Share */}
             <div className="bg-card rounded-2xl p-6 vendor-card-shadow">
               <h3 className="font-display text-lg font-bold text-card-foreground mb-4">Share</h3>
-              <a
-                href={`https://wa.me/?text=${encodeURIComponent(shareText + " " + pageUrl)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <Button variant="outline" className="w-full gap-2">
-                  <MessageCircle className="w-4 h-4" /> Share on WhatsApp
+              <div className="flex flex-col gap-2">
+                <Button
+                  onClick={() => {
+                    navigator.clipboard.writeText(pageUrl);
+                    toast.success("Link copied to clipboard!");
+                  }}
+                  variant="outline"
+                  className="w-full gap-2"
+                >
+                  <Copy className="w-4 h-4" /> Copy Link
                 </Button>
-              </a>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(shareText + " " + pageUrl)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Button variant="outline" className="w-full gap-2">
+                    <MessageCircle className="w-4 h-4" /> Share on WhatsApp
+                  </Button>
+                </a>
+              </div>
             </div>
           </aside>
         </div>

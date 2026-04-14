@@ -23,8 +23,8 @@ const VendorCard = ({ vendor }: VendorCardProps) => {
           loading="lazy"
         />
         {vendor.featured && (
-          <Badge className="absolute top-3 right-3 bg-primary text-primary-foreground border-0 text-xs font-semibold">
-            ⭐ Featured
+          <Badge className="absolute top-3 right-3 border-0 bg-primary text-white text-xs font-semibold">
+            Featured
           </Badge>
         )}
         <div className="absolute -bottom-6 left-4">
@@ -37,7 +37,7 @@ const VendorCard = ({ vendor }: VendorCardProps) => {
       </div>
 
       <div className="pt-9 pb-5 px-5">
-        <h3 className="font-display text-lg font-bold text-card-foreground group-hover:text-primary transition-colors">
+        <h3 className="font-display text-lg font-bold text-card-foreground group-hover:text-[hsl(24,95%,53%)] transition-colors">
           {vendor.name}
         </h3>
         <p className="text-sm text-muted-foreground mt-1 line-clamp-2">
@@ -45,7 +45,7 @@ const VendorCard = ({ vendor }: VendorCardProps) => {
         </p>
 
         <div className="flex items-center justify-between mt-4">
-          <span className="text-xs font-medium text-muted-foreground bg-secondary px-2.5 py-1 rounded-full">
+          <span className="text-xs font-medium text-[hsl(24,95%,40%)] bg-[hsl(24,95%,53%)]/15 px-2.5 py-1 rounded-full">
             {category?.emoji} {category?.label}
           </span>
           <span className="flex items-center gap-1 text-xs text-muted-foreground">

@@ -31,21 +31,21 @@ export interface Vendor {
 }
 
 export const categories: { value: VendorCategory; label: string; emoji: string }[] = [
-  { value: "food", label: "Food & Drinks", emoji: "🍔" },
-  { value: "fashion", label: "Fashion", emoji: "👗" },
-  { value: "tech", label: "Tech & Gadgets", emoji: "💻" },
-  { value: "beauty", label: "Beauty & Wellness", emoji: "💄" },
-  { value: "crafts", label: "Arts & Crafts", emoji: "🎨" },
-  { value: "services", label: "Services", emoji: "🛠️" },
+  { value: "food", label: "Food & Drinks", emoji: "" },
+  { value: "fashion", label: "Fashion", emoji: "" },
+  { value: "tech", label: "Tech & Gadgets", emoji: "" },
+  { value: "beauty", label: "Beauty & Wellness", emoji: "" },
+  { value: "crafts", label: "Arts & Crafts", emoji: "" },
+  { value: "services", label: "Services", emoji: "" },
 ];
 
 export const eventInfo = {
-  name: "The Grand Market 2026",
-  tagline: "Discover Local Talent. Support Small Businesses.",
-  date: "May 15-17, 2026",
-  location: "City Convention Center, Downtown",
+  name: "NAUS ONDO Food Drive",
+  tagline: "Supporting Our Community Through Food",
+  date: "Year-round initiative",
+  location: "Community Food Bank",
   description:
-    "Join us for three days of amazing local vendors, live entertainment, and unforgettable experiences. From handcrafted goods to gourmet delights, The Grand Market brings together the best of our community.",
+    "NAUS ONDO Food Drive is dedicated to fighting hunger and supporting local food initiatives. Partner with us to make a difference in our community.",
 };
 
 export const vendors: Vendor[] = [

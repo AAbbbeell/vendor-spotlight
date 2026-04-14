@@ -1,8 +1,12 @@
 import { Link } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
-import { vendors } from "@/data/vendors";
+import { type Vendor } from "@/data/vendors";
 
-const FeaturedVendors = () => {
+interface FeaturedVendorsProps {
+  vendors: Vendor[];
+}
+
+const FeaturedVendors = ({ vendors }: FeaturedVendorsProps) => {
   const featured = vendors.filter((v) => v.featured);
   if (featured.length === 0) return null;
 

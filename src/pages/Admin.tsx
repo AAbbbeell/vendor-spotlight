@@ -1,0 +1,868 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Loader2, LogOut, PencilLine, Plus, RefreshCw, Search, Shield, Trash2 } from "lucide-react";
+import { Session } from "@supabase/supabase-js";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { categories, type Vendor, type VendorCategory, eventInfo } from "@/data/vendors";
+import { deleteVendor, fetchVendors, seedVendorCatalog, upsertVendor } from "@/lib/vendor-store";
+import { hasSupabaseConfig, supabase } from "@/lib/supabase";
+
+const VENDOR_ASSET_BUCKET = "vendor-assets";
+
+interface VendorFormState {
+  id: string;
+  slug: string;
+  name: string;
+  tagline: string;
+  description: string;
+  category: VendorCategory;
+  featured: boolean;
+  banner: string;
+  logo: string;
+  phone: string;
+  whatsapp: string;
+  email: string;
+  website: string;
+  instagram: string;
+  facebook: string;
+  twitter: string;
+  tiktok: string;
+  address: string;
+  lat: string;
+  lng: string;
+  tags: string;
+  gallery: string;
+  videos: string;
+}
+
+const uploadVendorAsset = async (
+  file: File,
+  vendorSlug: string,
+  folder: "banner" | "logo" | "gallery" | "video",
+) => {
+  if (!supabase) {
+    throw new Error("Supabase is not configured for uploads.");
+  }
+
+  const fileExtension = file.name.includes(".") ? file.name.split(".").pop() : "png";
+  const baseName = file.name.replace(/\.[^.]+$/, "");
+  const safeName = baseName.replace(/[^a-zA-Z0-9._-]/g, "-") || folder;
+  const path = `vendors/${vendorSlug}/${folder}-${crypto.randomUUID()}-${safeName}.${fileExtension ?? "png"}`;
+
+  const { error } = await supabase.storage.from(VENDOR_ASSET_BUCKET).upload(path, file, {
+    contentType: file.type,
+    upsert: false,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return supabase.storage.from(VENDOR_ASSET_BUCKET).getPublicUrl(path).data.publicUrl;
+};
+
+const blankForm = (): VendorFormState => ({
+  id: "",
+  slug: "",
+  name: "",
+  tagline: "",
+  description: "",
+  category: "food",
+  featured: false,
+  banner: "",
+  logo: "",
+  phone: "",
+  whatsapp: "",
+  email: "",
+  website: "",
+  instagram: "",
+  facebook: "",
+  twitter: "",
+  tiktok: "",
+  address: "",
+  lat: "",
+  lng: "",
+  tags: "",
+  gallery: "",
+  videos: "",
+});
+
+const splitList = (value: string) =>
+  value
+    .split(/\n|,/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+const slugify = (value: string) =>
+  value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-");
+
+const countExistingImages = (value: string) => splitList(value).length;
+const countExistingVideos = (value: string) => splitList(value).length;
+
+const toFormState = (vendor: Vendor): VendorFormState => ({
+  id: vendor.id,
+  slug: vendor.slug,
+  name: vendor.name,
+  tagline: vendor.tagline,
+  description: vendor.description,
+  category: vendor.category,
+  featured: vendor.featured,
+  banner: vendor.banner,
+  logo: vendor.logo,
+  phone: vendor.phone,
+  whatsapp: vendor.whatsapp,
+  email: vendor.email,
+  website: vendor.website ?? "",
+  instagram: vendor.social.instagram ?? "",
+  facebook: vendor.social.facebook ?? "",
+  twitter: vendor.social.twitter ?? "",
+  tiktok: vendor.social.tiktok ?? "",
+  address: vendor.location.address,
+  lat: String(vendor.location.lat),
+  lng: String(vendor.location.lng),
+  tags: vendor.tags.join(", "),
+  gallery: vendor.gallery.join("\n"),
+  videos: vendor.videos.join("\n"),
+});
+
+const toVendor = (form: VendorFormState): Vendor => ({
+  id: form.id || crypto.randomUUID(),
+  slug: form.slug.trim() || slugify(form.name),
+  name: form.name.trim(),
+  tagline: form.tagline.trim(),
+  description: form.description.trim(),
+  category: form.category,
+  featured: form.featured,
+  banner: form.banner.trim(),
+  logo: form.logo.trim(),
+  gallery: splitList(form.gallery),
+  videos: splitList(form.videos),
+  phone: form.phone.trim(),
+  whatsapp: form.whatsapp.trim() || form.phone.trim(),
+  email: form.email.trim(),
+  website: form.website.trim() || undefined,
+  social: {
+    instagram: form.instagram.trim() || undefined,
+    facebook: form.facebook.trim() || undefined,
+    twitter: form.twitter.trim() || undefined,
+    tiktok: form.tiktok.trim() || undefined,
+  },
+  location: {
+    address: form.address.trim(),
+    lat: Number.isFinite(Number(form.lat)) ? Number(form.lat) : 0,
+    lng: Number.isFinite(Number(form.lng)) ? Number(form.lng) : 0,
+  },
+  tags: splitList(form.tags),
+});
+
+const Admin = () => {
+  const [session, setSession] = useState<Session | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [loadingVendors, setLoadingVendors] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState("");
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [formState, setFormState] = useState<VendorFormState>(blankForm());
+  const [bannerFile, setBannerFile] = useState<File | null>(null);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [galleryFiles, setGalleryFiles] = useState<File[]>([]);
+  const [videoFiles, setVideoFiles] = useState<File[]>([]);
+  const [bannerPreviewUrl, setBannerPreviewUrl] = useState("");
+  const [logoPreviewUrl, setLogoPreviewUrl] = useState("");
+  const [galleryPreviewUrls, setGalleryPreviewUrls] = useState<string[]>([]);
+  const [videoPreviewUrls, setVideoPreviewUrls] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!bannerFile) {
+      setBannerPreviewUrl("");
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(bannerFile);
+    setBannerPreviewUrl(previewUrl);
+
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [bannerFile]);
+
+  useEffect(() => {
+    if (!logoFile) {
+      setLogoPreviewUrl("");
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(logoFile);
+    setLogoPreviewUrl(previewUrl);
+
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [logoFile]);
+
+  useEffect(() => {
+    if (galleryFiles.length === 0) {
+      setGalleryPreviewUrls([]);
+      return;
+    }
+
+    const previewUrls = galleryFiles.map((file) => URL.createObjectURL(file));
+    setGalleryPreviewUrls(previewUrls);
+
+    return () => {
+      previewUrls.forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
+    };
+  }, [galleryFiles]);
+
+  useEffect(() => {
+    if (videoFiles.length === 0) {
+      setVideoPreviewUrls([]);
+      return;
+    }
+
+    const previewUrls = videoFiles.map((file) => URL.createObjectURL(file));
+    setVideoPreviewUrls(previewUrls);
+
+    return () => {
+      previewUrls.forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
+    };
+  }, [videoFiles]);
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let active = true;
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (active) {
+        setSession(data.session);
+        setAuthLoading(false);
+      }
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, currentSession) => {
+      setSession(currentSession);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!session) {
+      setVendors([]);
+      return;
+    }
+
+    const loadVendors = async () => {
+      setLoadingVendors(true);
+      try {
+        setVendors(await fetchVendors());
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Failed to load vendors.");
+      } finally {
+        setLoadingVendors(false);
+      }
+    };
+
+    void loadVendors();
+  }, [session]);
+
+  const filteredVendors = useMemo(() => {
+    const query = search.toLowerCase().trim();
+
+    if (!query) {
+      return vendors;
+    }
+
+    return vendors.filter((vendor) => {
+      return [
+        vendor.name,
+        vendor.slug,
+        vendor.tagline,
+        vendor.description,
+        vendor.category,
+        vendor.tags.join(" "),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(query);
+    });
+  }, [search, vendors]);
+
+  const featuredCount = vendors.filter((vendor) => vendor.featured).length;
+
+  const resetMediaSelection = () => {
+    setBannerFile(null);
+    setLogoFile(null);
+    setGalleryFiles([]);
+    setVideoFiles([]);
+  };
+
+  const openNewVendor = () => {
+    setFormState(blankForm());
+    resetMediaSelection();
+    setIsDialogOpen(true);
+  };
+
+  const openEditVendor = (vendor: Vendor) => {
+    setFormState(toFormState(vendor));
+    resetMediaSelection();
+    setIsDialogOpen(true);
+  };
+
+  const refreshVendors = async () => {
+    try {
+      setLoadingVendors(true);
+      setVendors(await fetchVendors());
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to refresh vendors.");
+    } finally {
+      setLoadingVendors(false);
+    }
+  };
+
+  const handleSignIn = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!supabase) {
+      setAuthError("Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY before signing in.");
+      return;
+    }
+
+    setAuthError("");
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: authEmail,
+      password: authPassword,
+    });
+
+    if (error) {
+      setAuthError(error.message);
+      return;
+    }
+
+    toast.success("Signed in successfully.");
+  };
+
+  const handleSignOut = async () => {
+    if (!supabase) {
+      return;
+    }
+
+    await supabase.auth.signOut();
+    toast.success("Signed out.");
+  };
+
+  const handleSaveVendor = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+
+    try {
+      const baseVendor = toVendor(formState);
+      const existingGallery = splitList(formState.gallery);
+
+      const [bannerUrl, logoUrl, uploadedGalleryUrls] = await Promise.all([
+        bannerFile ? uploadVendorAsset(bannerFile, baseVendor.slug, "banner") : Promise.resolve(baseVendor.banner),
+        logoFile ? uploadVendorAsset(logoFile, baseVendor.slug, "logo") : Promise.resolve(baseVendor.logo),
+        galleryFiles.length > 0
+          ? Promise.all(galleryFiles.map((file) => uploadVendorAsset(file, baseVendor.slug, "gallery")))
+          : Promise.resolve([] as string[]),
+      ]);
+
+      const uploadedVideoUrls =
+        videoFiles.length > 0
+          ? await Promise.all(videoFiles.map((file) => uploadVendorAsset(file, baseVendor.slug, "video")))
+          : [];
+
+      const savedVendor = await upsertVendor({
+        ...baseVendor,
+        banner: bannerUrl,
+        logo: logoUrl,
+        gallery: [...existingGallery, ...uploadedGalleryUrls],
+        videos: [...splitList(formState.videos), ...uploadedVideoUrls],
+      });
+      setVendors((current) => {
+        const filtered = current.filter((vendor) => vendor.id !== savedVendor.id);
+        return [savedVendor, ...filtered].sort((left, right) => {
+          if (left.featured !== right.featured) {
+            return left.featured ? -1 : 1;
+          }
+          return left.name.localeCompare(right.name);
+        });
+      });
+      resetMediaSelection();
+      setIsDialogOpen(false);
+      toast.success(`Saved ${savedVendor.name}.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to save vendor.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (vendor: Vendor) => {
+    if (!window.confirm(`Delete ${vendor.name}? This cannot be undone.`)) {
+      return;
+    }
+
+    try {
+      await deleteVendor(vendor.id);
+      setVendors((current) => current.filter((item) => item.id !== vendor.id));
+      toast.success(`${vendor.name} deleted.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to delete vendor.");
+    }
+  };
+
+  const handleSeed = async () => {
+    try {
+      setLoadingVendors(true);
+      setVendors(await seedVendorCatalog());
+      toast.success("Seed vendors synced to Supabase.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to seed vendors.");
+    } finally {
+      setLoadingVendors(false);
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!supabase) {
+    return (
+      <div className="min-h-screen bg-background">
+        <div className="container py-16 max-w-3xl">
+          <Card className="border-dashed">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Shield className="h-5 w-5" /> Supabase not configured
+              </CardTitle>
+              <CardDescription>
+                Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to enable admin authentication and vendor management.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4 text-sm text-muted-foreground">
+              <p>
+                The admin page is ready, but it needs Supabase credentials before sign-in and CRUD operations will work.
+              </p>
+              <p>
+                Create a vendors table in Supabase with text id, slug, name, tagline, description, category, featured,
+                banner, logo, gallery, videos, phone, whatsapp, email, website, social, location, and tags columns.
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return (
+      <div className="min-h-screen bg-background">
+        <div className="container py-16 max-w-5xl grid gap-8 lg:grid-cols-[1.1fr_0.9fr] items-center">
+          <div className="space-y-6">
+            <span className="inline-flex items-center gap-2 rounded-full bg-secondary px-3 py-1 text-sm font-medium text-secondary-foreground">
+              <Shield className="h-4 w-4" /> Admin access
+            </span>
+            <div className="space-y-3">
+              <h1 className="font-display text-4xl md:text-5xl font-extrabold text-foreground">Vendor management</h1>
+              <p className="text-lg text-muted-foreground max-w-xl">
+                Sign in with Supabase Auth to create, edit, seed, and delete vendors for {eventInfo.name}.
+              </p>
+            </div>
+            <Card>
+              <CardHeader>
+                <CardTitle>What this manages</CardTitle>
+                <CardDescription>
+                  Public vendor cards, vendor profile pages, and the data that powers search and category filters.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="text-sm text-muted-foreground space-y-2">
+                <p>1. Authenticate with Supabase Auth.</p>
+                <p>2. Load your vendors from the Supabase table.</p>
+                <p>3. Edit or seed vendor records from the dashboard.</p>
+              </CardContent>
+            </Card>
+          </div>
+
+          <Card className="shadow-2xl">
+            <CardHeader>
+              <CardTitle>Sign in</CardTitle>
+              <CardDescription>Use a Supabase Auth email and password account with access to your project.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSignIn} className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="email">Email</Label>
+                  <Input id="email" type="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="password">Password</Label>
+                  <Input id="password" type="password" value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} required />
+                </div>
+                {authError && <p className="text-sm text-destructive">{authError}</p>}
+                <Button type="submit" className="w-full">Sign in</Button>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-background">
+      <div className="border-b border-border/60 bg-card/40 backdrop-blur-sm">
+        <div className="container py-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <p className="text-sm uppercase tracking-[0.24em] text-muted-foreground">Admin dashboard</p>
+            <h1 className="font-display text-3xl font-bold text-foreground">Vendor manager</h1>
+            <p className="text-sm text-muted-foreground">{eventInfo.name}</p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="outline" onClick={() => void refreshVendors()} disabled={loadingVendors}>
+              {loadingVendors ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+              Refresh vendors
+            </Button>
+            <Button variant="outline" onClick={handleSeed} disabled={loadingVendors}>
+              {loadingVendors ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
+              Sync seed vendors
+            </Button>
+            <Button variant="outline" onClick={handleSignOut}>
+              <LogOut className="mr-2 h-4 w-4" /> Sign out
+            </Button>
+            <Button onClick={openNewVendor}>
+              <Plus className="mr-2 h-4 w-4" /> New vendor
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <main className="container py-10 space-y-8">
+        <div className="grid gap-4 md:grid-cols-3">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Total vendors</CardDescription>
+              <CardTitle className="text-3xl">{vendors.length}</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Featured vendors</CardDescription>
+              <CardTitle className="text-3xl">{featuredCount}</CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription>Supabase status</CardDescription>
+              <CardTitle className="text-xl">Connected</CardTitle>
+            </CardHeader>
+          </Card>
+        </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Vendor library</CardTitle>
+            <CardDescription>Search, edit, add, or remove vendors from the event catalog.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="relative max-w-xl w-full">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search vendors by name, slug, category, or tags"
+                  className="pl-9"
+                />
+              </div>
+              <div className="text-sm text-muted-foreground">
+                Showing {filteredVendors.length} of {vendors.length}
+              </div>
+            </div>
+
+            {loadingVendors ? (
+              <div className="flex items-center justify-center py-16 text-muted-foreground">
+                <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading vendors...
+              </div>
+            ) : filteredVendors.length === 0 ? (
+              <div className="rounded-2xl border border-dashed p-12 text-center text-muted-foreground">
+                No vendors match your search.
+              </div>
+            ) : (
+              <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+                {filteredVendors.map((vendor) => {
+                  const category = categories.find((item) => item.value === vendor.category);
+
+                  return (
+                    <Card key={vendor.id} className="overflow-hidden">
+                      <div className="h-40 w-full overflow-hidden bg-muted">
+                        <img src={vendor.banner} alt={vendor.name} className="h-full w-full object-cover" />
+                      </div>
+                      <CardContent className="space-y-4 p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <h3 className="font-display text-lg font-semibold text-foreground">{vendor.name}</h3>
+                            <p className="text-sm text-muted-foreground">{vendor.tagline}</p>
+                          </div>
+                          {vendor.featured && <span className="rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground">Featured</span>}
+                        </div>
+                        <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                          <span className="rounded-full bg-secondary px-2.5 py-1">{category?.emoji} {category?.label}</span>
+                          <span className="rounded-full bg-secondary px-2.5 py-1">{vendor.slug}</span>
+                        </div>
+                        <p className="line-clamp-3 text-sm text-muted-foreground">{vendor.description}</p>
+                        <Separator />
+                        <div className="flex gap-2">
+                          <Button variant="outline" className="flex-1" onClick={() => openEditVendor(vendor)}>
+                            <PencilLine className="mr-2 h-4 w-4" /> Edit
+                          </Button>
+                          <Button variant="destructive" className="flex-1" onClick={() => void handleDelete(vendor)}>
+                            <Trash2 className="mr-2 h-4 w-4" /> Delete
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </main>
+
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>{formState.id ? "Edit vendor" : "New vendor"}</DialogTitle>
+            <DialogDescription>Update the record that powers the public vendor pages.</DialogDescription>
+          </DialogHeader>
+
+          <ScrollArea className="max-h-[75vh] pr-4">
+            <form onSubmit={handleSaveVendor} className="space-y-6 pb-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="name">Vendor name</Label>
+                  <Input id="name" value={formState.name} onChange={(event) => setFormState((current) => ({ ...current, name: event.target.value }))} required />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="slug">Slug</Label>
+                  <Input id="slug" value={formState.slug} onChange={(event) => setFormState((current) => ({ ...current, slug: event.target.value }))} placeholder="auto-generated from name if empty" />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="category">Category</Label>
+                  <Select value={formState.category} onValueChange={(value) => setFormState((current) => ({ ...current, category: value as VendorCategory }))}>
+                    <SelectTrigger id="category">
+                      <SelectValue placeholder="Select category" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {categories.map((category) => (
+                        <SelectItem key={category.value} value={category.value}>
+                          {category.emoji} {category.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="tagline">Tagline</Label>
+                  <Input id="tagline" value={formState.tagline} onChange={(event) => setFormState((current) => ({ ...current, tagline: event.target.value }))} required />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="description">Description</Label>
+                  <Textarea id="description" rows={5} value={formState.description} onChange={(event) => setFormState((current) => ({ ...current, description: event.target.value }))} required />
+                </div>
+              </div>
+
+              <Separator />
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-3">
+                  <Label htmlFor="banner">Banner image</Label>
+                  <Input id="banner" type="file" accept="image/*" onChange={(event) => setBannerFile(event.target.files?.[0] ?? null)} />
+                  <p className="text-xs text-muted-foreground">Choose an image to upload to Supabase Storage. Leave it empty to keep the current banner.</p>
+                  {(bannerPreviewUrl || formState.banner) ? (
+                    <div className="overflow-hidden rounded-xl border border-border bg-muted">
+                      <img src={bannerPreviewUrl || formState.banner} alt="Banner preview" className="h-36 w-full object-cover" />
+                    </div>
+                  ) : (
+                    <div className="flex h-36 items-center justify-center rounded-xl border border-dashed border-border bg-muted text-sm text-muted-foreground">
+                      No banner selected
+                    </div>
+                  )}
+                </div>
+                <div className="space-y-3">
+                  <Label htmlFor="logo">Logo image</Label>
+                  <Input id="logo" type="file" accept="image/*" onChange={(event) => setLogoFile(event.target.files?.[0] ?? null)} />
+                  <p className="text-xs text-muted-foreground">Choose an image to upload to Supabase Storage. Leave it empty to keep the current logo.</p>
+                  {(logoPreviewUrl || formState.logo) ? (
+                    <div className="overflow-hidden rounded-xl border border-border bg-muted flex items-center justify-center p-6">
+                      <img src={logoPreviewUrl || formState.logo} alt="Logo preview" className="h-28 w-28 rounded-2xl object-cover" />
+                    </div>
+                  ) : (
+                    <div className="flex h-36 items-center justify-center rounded-xl border border-dashed border-border bg-muted text-sm text-muted-foreground">
+                      No logo selected
+                    </div>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="phone">Phone</Label>
+                  <Input id="phone" value={formState.phone} onChange={(event) => setFormState((current) => ({ ...current, phone: event.target.value }))} required />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="whatsapp">WhatsApp</Label>
+                  <Input id="whatsapp" value={formState.whatsapp} onChange={(event) => setFormState((current) => ({ ...current, whatsapp: event.target.value }))} required />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="email">Email</Label>
+                  <Input id="email" type="email" value={formState.email} onChange={(event) => setFormState((current) => ({ ...current, email: event.target.value }))} required />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="website">Website</Label>
+                  <Input id="website" value={formState.website} onChange={(event) => setFormState((current) => ({ ...current, website: event.target.value }))} />
+                </div>
+              </div>
+
+              <Separator />
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="instagram">Instagram</Label>
+                  <Input id="instagram" value={formState.instagram} onChange={(event) => setFormState((current) => ({ ...current, instagram: event.target.value }))} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="facebook">Facebook</Label>
+                  <Input id="facebook" value={formState.facebook} onChange={(event) => setFormState((current) => ({ ...current, facebook: event.target.value }))} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="twitter">X / Twitter</Label>
+                  <Input id="twitter" value={formState.twitter} onChange={(event) => setFormState((current) => ({ ...current, twitter: event.target.value }))} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="tiktok">TikTok</Label>
+                  <Input id="tiktok" value={formState.tiktok} onChange={(event) => setFormState((current) => ({ ...current, tiktok: event.target.value }))} />
+                </div>
+              </div>
+
+              <Separator />
+
+              <div className="grid gap-4 md:grid-cols-3">
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="address">Address</Label>
+                  <Input id="address" value={formState.address} onChange={(event) => setFormState((current) => ({ ...current, address: event.target.value }))} required />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="featured" className="block mb-2">Featured</Label>
+                  <div className="flex h-10 items-center rounded-md border border-input px-3">
+                    <Switch checked={formState.featured} onCheckedChange={(checked) => setFormState((current) => ({ ...current, featured: checked }))} />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="lat">Latitude</Label>
+                  <Input id="lat" value={formState.lat} onChange={(event) => setFormState((current) => ({ ...current, lat: event.target.value }))} required />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="lng">Longitude</Label>
+                  <Input id="lng" value={formState.lng} onChange={(event) => setFormState((current) => ({ ...current, lng: event.target.value }))} required />
+                </div>
+              </div>
+
+              <Separator />
+
+              <div className="space-y-4">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="tags">Tags</Label>
+                    <Textarea id="tags" rows={4} value={formState.tags} onChange={(event) => setFormState((current) => ({ ...current, tags: event.target.value }))} placeholder="One tag per line or comma-separated" />
+                  </div>
+                  <div className="space-y-3">
+                    <Label htmlFor="gallery">Gallery images</Label>
+                    <Input id="gallery" type="file" accept="image/*" multiple onChange={(event) => setGalleryFiles(Array.from(event.target.files ?? []))} />
+                    <p className="text-xs text-muted-foreground">New uploads will be appended to the current gallery images.</p>
+                    <div className="grid grid-cols-2 gap-3">
+                      {galleryPreviewUrls.length > 0 ? (
+                        galleryPreviewUrls.map((previewUrl) => (
+                          <img key={previewUrl} src={previewUrl} alt="Gallery preview" className="h-24 w-full rounded-xl object-cover border border-border" />
+                        ))
+                      ) : splitList(formState.gallery).map((imageUrl) => (
+                        <img key={imageUrl} src={imageUrl} alt="Gallery preview" className="h-24 w-full rounded-xl object-cover border border-border" />
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Current gallery images: {countExistingImages(formState.gallery)}. Selected uploads: {galleryFiles.length}.
+                    </p>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="videos">Video uploads</Label>
+                  <Input id="videos" type="file" accept="video/*" multiple onChange={(event) => setVideoFiles(Array.from(event.target.files ?? []))} />
+                  <p className="text-xs text-muted-foreground">New uploads will be appended to the current videos.</p>
+                  <div className="grid gap-3">
+                    {videoPreviewUrls.length > 0 ? (
+                      videoPreviewUrls.map((previewUrl) => (
+                        <video key={previewUrl} src={previewUrl} className="h-40 w-full rounded-xl border border-border bg-black object-cover" controls />
+                      ))
+                    ) : splitList(formState.videos).length > 0 ? (
+                      splitList(formState.videos).map((videoUrl) => (
+                        <div key={videoUrl} className="rounded-xl border border-border bg-muted p-3 text-sm text-muted-foreground truncate">
+                          Current video: {videoUrl}
+                        </div>
+                      ))
+                    ) : (
+                      <div className="flex h-24 items-center justify-center rounded-xl border border-dashed border-border bg-muted text-sm text-muted-foreground">
+                        No videos selected
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Current videos: {countExistingVideos(formState.videos)}. Selected uploads: {videoFiles.length}.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2">
+                <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={saving}>
+                  {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
+                  Save vendor
+                </Button>
+              </div>
+            </form>
+          </ScrollArea>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+export default Admin;

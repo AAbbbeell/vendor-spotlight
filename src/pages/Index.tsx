@@ -1,14 +1,40 @@
-import { useState, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import HeroSection from "@/components/HeroSection";
 import CategoryFilter from "@/components/CategoryFilter";
 import FeaturedVendors from "@/components/FeaturedVendors";
 import VendorCard from "@/components/VendorCard";
-import { vendors, type VendorCategory, eventInfo } from "@/data/vendors";
+import { type Vendor, type VendorCategory, eventInfo } from "@/data/vendors";
 import { Helmet } from "react-helmet-async";
+import { fetchVendors } from "@/lib/vendor-store";
 
 const Index = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<VendorCategory | null>(null);
+  const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [loadingVendors, setLoadingVendors] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadVendors = async () => {
+      try {
+        const data = await fetchVendors();
+        if (active) {
+          setVendors(data);
+        }
+      } finally {
+        if (active) {
+          setLoadingVendors(false);
+        }
+      }
+    };
+
+    void loadVendors();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filteredVendors = useMemo(() => {
     return vendors.filter((v) => {
@@ -22,7 +48,7 @@ const Index = () => {
         v.category.includes(q);
       return matchesCategory && matchesSearch;
     });
-  }, [searchQuery, selectedCategory]);
+  }, [searchQuery, selectedCategory, vendors]);
 
   return (
     <>
@@ -36,7 +62,7 @@ const Index = () => {
 
       <div className="min-h-screen bg-background">
         <HeroSection searchQuery={searchQuery} onSearchChange={setSearchQuery} />
-        <FeaturedVendors />
+        <FeaturedVendors vendors={vendors} />
 
         <section className="container py-12">
           <h2 className="font-display text-2xl md:text-3xl font-bold text-foreground text-center mb-6">
@@ -44,7 +70,9 @@ const Index = () => {
           </h2>
           <CategoryFilter selected={selectedCategory} onSelect={setSelectedCategory} />
 
-          {filteredVendors.length > 0 ? (
+          {loadingVendors ? (
+            <p className="text-center text-muted-foreground mt-12 text-lg">Loading vendors...</p>
+          ) : filteredVendors.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 mt-8">
               {filteredVendors.map((vendor, i) => (
                 <div key={vendor.id} className="animate-slide-up" style={{ animationDelay: `${i * 60}ms` }}>

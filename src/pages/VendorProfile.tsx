@@ -1,9 +1,11 @@
+import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { ArrowLeft, Phone, Mail, Globe, MapPin, ExternalLink, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { vendors, categories } from "@/data/vendors";
+import { categories, type Vendor } from "@/data/vendors";
 import { Helmet } from "react-helmet-async";
+import { fetchVendorBySlug } from "@/lib/vendor-store";
 
 const SocialIcon = ({ platform }: { platform: string }) => {
   const icons: Record<string, string> = {
@@ -17,7 +19,41 @@ const SocialIcon = ({ platform }: { platform: string }) => {
 
 const VendorProfile = () => {
   const { slug } = useParams<{ slug: string }>();
-  const vendor = vendors.find((v) => v.slug === slug);
+  const [vendor, setVendor] = useState<Vendor | null | undefined>(undefined);
+
+  useEffect(() => {
+    let active = true;
+
+    const loadVendor = async () => {
+      if (!slug) {
+        if (active) {
+          setVendor(null);
+        }
+        return;
+      }
+
+      const data = await fetchVendorBySlug(slug);
+      if (active) {
+        setVendor(data);
+      }
+    };
+
+    void loadVendor();
+
+    return () => {
+      active = false;
+    };
+  }, [slug]);
+
+  if (vendor === undefined) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-center">
+          <h1 className="font-display text-3xl font-bold text-foreground">Loading vendor...</h1>
+        </div>
+      </div>
+    );
+  }
 
   if (!vendor) {
     return (

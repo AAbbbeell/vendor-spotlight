@@ -13,8 +13,8 @@ export default {
       },
     },
     fontFamily: {
-      sans: ["Inter", "system-ui", "sans-serif"],
-      display: ["Plus Jakarta Sans", "Inter", "sans-serif"],
+      sans: ["Alegreya Sans", "system-ui", "sans-serif"],
+      display: ["Syne", "Alegreya Sans", "sans-serif"],
     },
     extend: {
       colors: {

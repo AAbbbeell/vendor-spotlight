@@ -45,7 +45,7 @@ const VendorCard = ({ vendor }: VendorCardProps) => {
         </p>
 
         <div className="flex items-center justify-between mt-4">
-          <span className="text-xs font-medium text-[hsl(24,95%,40%)] bg-[hsl(24,95%,53%)]/15 px-2.5 py-1 rounded-full">
+          <span className="text-xs font-medium text-[hsl(24,95%,40%)] bg-[hsl(24,95%,53%)]/15 px-2.5 py-1 rounded-xs">
             {category?.emoji} {category?.label}
           </span>
           <span className="flex items-center gap-1 text-xs text-muted-foreground">

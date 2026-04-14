@@ -41,8 +41,8 @@ export const categories: { value: VendorCategory; label: string; emoji: string }
 
 export const eventInfo = {
   name: "NAUS ONDO Food Drive",
-  tagline: "Supporting Our Community Through Food",
-  date: "Year-round initiative",
+  tagline: "Campus Relief Walk",
+  date: "Director of Socials (NAUS ONDO) X Director of Welfare (UNIMED)",
   location: "Community Food Bank",
   description:
     "NAUS ONDO Food Drive is dedicated to fighting hunger and supporting local food initiatives. Partner with us to make a difference in our community.",

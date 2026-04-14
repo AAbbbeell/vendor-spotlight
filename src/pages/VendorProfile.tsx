@@ -3,6 +3,7 @@ import { useParams, Link } from "react-router-dom";
 import { ArrowLeft, Phone, Mail, Globe, MapPin, ExternalLink, MessageCircle, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import SiteFooter from "@/components/SiteFooter";
 import { categories, type Vendor } from "@/data/vendors";
 import { Helmet } from "react-helmet-async";
 import { fetchVendorBySlug } from "@/lib/vendor-store";
@@ -263,6 +264,8 @@ const VendorProfile = () => {
             </div>
           </aside>
         </div>
+
+        <SiteFooter />
       </div>
     </>
   );

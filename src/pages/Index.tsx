@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import HeroSection from "@/components/HeroSection";
 import CategoryFilter from "@/components/CategoryFilter";
 import VendorCard from "@/components/VendorCard";
+import SiteFooter from "@/components/SiteFooter";
 import { type Vendor, type VendorCategory, eventInfo } from "@/data/vendors";
 import { Helmet } from "react-helmet-async";
 import { fetchVendors } from "@/lib/vendor-store";
@@ -85,13 +86,7 @@ const Index = () => {
           )}
         </section>
 
-        <footer className="border-t border-border py-8 mt-8">
-          <div className="container text-center text-sm text-muted-foreground">
-            <p className="font-display font-bold text-foreground">{eventInfo.name}</p>
-            <p className="mt-1">{eventInfo.date} · {eventInfo.location}</p>
-            <p className="mt-1">{eventInfo.description.slice(0, 100)}...</p>
-          </div>
-        </footer>
+        <SiteFooter />
       </div>
     </>
   );

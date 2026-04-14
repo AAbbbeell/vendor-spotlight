@@ -7,10 +7,14 @@ export default {
   theme: {
     container: {
       center: true,
-      padding: "2rem",
+      padding: "1.5rem",
       screens: {
-        "2xl": "1400px",
+        "2xl": "1280px",
       },
+    },
+    fontFamily: {
+      sans: ["Inter", "system-ui", "sans-serif"],
+      display: ["Plus Jakarta Sans", "Inter", "sans-serif"],
     },
     extend: {
       colors: {

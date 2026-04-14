@@ -43,7 +43,7 @@ export const eventInfo = {
   name: "NAUS ONDO Food Drive",
   tagline: "Campus Relief Walk",
   date: "Director of Socials (NAUS ONDO) X Director of Welfare (UNIMED)",
-  location: "Community Food Bank",
+  location: "Ondo State",
   description:
     "NAUS ONDO Food Drive is dedicated to fighting hunger and supporting local food initiatives. Partner with us to make a difference in our community.",
 };

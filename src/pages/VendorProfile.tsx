@@ -93,10 +93,10 @@ const VendorProfile = () => {
         {/* Banner */}
         <div className="relative h-56 md:h-72">
           <img src={vendor.banner} alt={vendor.name} className="w-full h-full object-cover" />
-          <div className="absolute inset-0 bg-gradient-to-t from-foreground/60 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent" />
           <Link
             to="/"
-            className="absolute top-4 left-4 flex items-center gap-2 text-sm font-medium text-primary-foreground bg-foreground/30 backdrop-blur-sm px-3 py-1.5 rounded-full hover:bg-foreground/50 transition"
+            className="absolute top-4 left-4 flex items-center gap-2 rounded-full bg-black/35 px-3 py-1.5 text-sm font-medium text-white backdrop-blur-sm transition hover:bg-black/50"
           >
             <ArrowLeft className="w-4 h-4" /> Back
           </Link>
@@ -112,7 +112,7 @@ const VendorProfile = () => {
             />
             <div className="flex-1">
               <div className="flex flex-wrap items-center gap-3">
-                <h1 className="font-display text-3xl md:text-4xl font-extrabold text-foreground">
+                <h1 className="font-display text-3xl md:text-4xl font-extrabold text-white">
                   {vendor.name}
                 </h1>
                 {vendor.featured && (

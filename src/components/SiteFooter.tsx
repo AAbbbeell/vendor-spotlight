@@ -22,7 +22,6 @@ const SiteFooter = () => {
             <p className="text-sm font-bold uppercase tracking-wide text-foreground">Quick Links</p>
             <div className="mt-3 flex flex-col gap-2 text-sm text-muted-foreground">
               <Link to="/" className="hover:text-[hsl(24,95%,53%)] transition-colors">Home</Link>
-              <Link to="/admin" className="hover:text-[hsl(24,95%,53%)] transition-colors">Admin</Link>
             </div>
           </div>
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Loader2, LogOut, PencilLine, Plus, Search, Shield, Trash2 } from "lucide-react";
+import { Download, Loader2, LogOut, PencilLine, Plus, Search, Shield, Trash2 } from "lucide-react";
 import { Session } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -42,6 +42,29 @@ interface VendorFormState {
   tags: string;
   gallery: string;
   videos: string;
+}
+
+type TemplateTextAlign = "left" | "center" | "right";
+
+interface TemplateTextLayer {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  fontSize: number;
+  color: string;
+  fontWeight: number;
+  align: TemplateTextAlign;
+}
+
+interface TemplateImageLayer {
+  id: string;
+  file: File | null;
+  previewUrl: string;
+  x: number;
+  y: number;
+  width: number;
+  opacity: number;
 }
 
 const uploadVendorAsset = async (
@@ -189,6 +212,22 @@ const Admin = () => {
   const [logoPreviewUrl, setLogoPreviewUrl] = useState("");
   const [galleryPreviewUrls, setGalleryPreviewUrls] = useState<string[]>([]);
   const [videoPreviewUrls, setVideoPreviewUrls] = useState<string[]>([]);
+  const [templateFile, setTemplateFile] = useState<File | null>(null);
+  const [templatePreviewUrl, setTemplatePreviewUrl] = useState("");
+  const [templateLayers, setTemplateLayers] = useState<TemplateTextLayer[]>([
+    {
+      id: crypto.randomUUID(),
+      text: "Your text here",
+      x: 12,
+      y: 14,
+      fontSize: 52,
+      color: "#ffffff",
+      fontWeight: 700,
+      align: "left",
+    },
+  ]);
+  const [templateImageLayers, setTemplateImageLayers] = useState<TemplateImageLayer[]>([]);
+  const [isTemplateExporting, setIsTemplateExporting] = useState(false);
 
   useEffect(() => {
     if (!bannerFile) {
@@ -241,6 +280,28 @@ const Admin = () => {
       previewUrls.forEach((previewUrl) => URL.revokeObjectURL(previewUrl));
     };
   }, [videoFiles]);
+
+  useEffect(() => {
+    if (!templateFile) {
+      setTemplatePreviewUrl("");
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(templateFile);
+    setTemplatePreviewUrl(previewUrl);
+
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [templateFile]);
+
+  useEffect(() => {
+    return () => {
+      templateImageLayers.forEach((layer) => {
+        if (layer.previewUrl) {
+          URL.revokeObjectURL(layer.previewUrl);
+        }
+      });
+    };
+  }, [templateImageLayers]);
 
   useEffect(() => {
     if (!supabase) {
@@ -425,6 +486,168 @@ const Admin = () => {
     }
   };
 
+  const addTemplateLayer = () => {
+    setTemplateLayers((current) => [
+      ...current,
+      {
+        id: crypto.randomUUID(),
+        text: "New text",
+        x: 50,
+        y: 50,
+        fontSize: 36,
+        color: "#ffffff",
+        fontWeight: 700,
+        align: "center",
+      },
+    ]);
+  };
+
+  const updateTemplateLayer = (id: string, patch: Partial<TemplateTextLayer>) => {
+    setTemplateLayers((current) => current.map((layer) => (layer.id === id ? { ...layer, ...patch } : layer)));
+  };
+
+  const removeTemplateLayer = (id: string) => {
+    setTemplateLayers((current) => current.filter((layer) => layer.id !== id));
+  };
+
+  const addTemplateImageLayer = () => {
+    setTemplateImageLayers((current) => [
+      ...current,
+      {
+        id: crypto.randomUUID(),
+        file: null,
+        previewUrl: "",
+        x: 10,
+        y: 10,
+        width: 20,
+        opacity: 100,
+      },
+    ]);
+  };
+
+  const updateTemplateImageLayer = (id: string, patch: Partial<TemplateImageLayer>) => {
+    setTemplateImageLayers((current) => current.map((layer) => (layer.id === id ? { ...layer, ...patch } : layer)));
+  };
+
+  const setTemplateImageLayerFile = (id: string, file: File | null) => {
+    setTemplateImageLayers((current) => {
+      return current.map((layer) => {
+        if (layer.id !== id) {
+          return layer;
+        }
+
+        if (layer.previewUrl) {
+          URL.revokeObjectURL(layer.previewUrl);
+        }
+
+        return {
+          ...layer,
+          file,
+          previewUrl: file ? URL.createObjectURL(file) : "",
+        };
+      });
+    });
+  };
+
+  const removeTemplateImageLayer = (id: string) => {
+    setTemplateImageLayers((current) => {
+      const target = current.find((layer) => layer.id === id);
+      if (target?.previewUrl) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+
+      return current.filter((layer) => layer.id !== id);
+    });
+  };
+
+  const exportTemplateImage = async () => {
+    if (!templateFile) {
+      toast.error("Select a template image first.");
+      return;
+    }
+
+    setIsTemplateExporting(true);
+
+    try {
+      const bitmap = await createImageBitmap(templateFile);
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+
+      const context = canvas.getContext("2d");
+      if (!context) {
+        throw new Error("Canvas is not available in this browser.");
+      }
+
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      for (const layer of templateImageLayers) {
+        if (!layer.file) {
+          continue;
+        }
+
+        const imageBitmap = await createImageBitmap(layer.file);
+        const x = (Math.max(0, Math.min(100, layer.x)) / 100) * canvas.width;
+        const y = (Math.max(0, Math.min(100, layer.y)) / 100) * canvas.height;
+        const targetWidth = (Math.max(1, Math.min(100, layer.width)) / 100) * canvas.width;
+        const targetHeight = (imageBitmap.height / imageBitmap.width) * targetWidth;
+        const opacity = Math.max(0, Math.min(100, layer.opacity)) / 100;
+
+        context.save();
+        context.globalAlpha = opacity;
+        context.drawImage(imageBitmap, x, y, targetWidth, targetHeight);
+        context.restore();
+      }
+
+      templateLayers.forEach((layer) => {
+        if (!layer.text.trim()) {
+          return;
+        }
+
+        const x = (Math.max(0, Math.min(100, layer.x)) / 100) * canvas.width;
+        const y = (Math.max(0, Math.min(100, layer.y)) / 100) * canvas.height;
+        const safeFontSize = Math.max(8, layer.fontSize);
+        const safeWeight = Math.max(100, Math.min(900, layer.fontWeight));
+        const lines = layer.text.split("\n");
+
+        context.font = `${safeWeight} ${safeFontSize}px Raleway, sans-serif`;
+        context.fillStyle = layer.color;
+        context.textAlign = layer.align;
+        context.textBaseline = "top";
+
+        lines.forEach((line, lineIndex) => {
+          context.fillText(line, x, y + lineIndex * safeFontSize * 1.2);
+        });
+      });
+
+      const blob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((output) => resolve(output), "image/png");
+      });
+
+      if (!blob) {
+        throw new Error("Unable to generate the final image.");
+      }
+
+      const downloadUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const baseName = templateFile.name.replace(/\.[^.]+$/, "");
+      const safeName = slugify(baseName) || "edited-template";
+
+      link.href = downloadUrl;
+      link.download = `${safeName}-edited.png`;
+      link.click();
+
+      URL.revokeObjectURL(downloadUrl);
+      toast.success("Image downloaded in high-quality PNG format.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to export image.");
+    } finally {
+      setIsTemplateExporting(false);
+    }
+  };
+
   if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -556,6 +779,310 @@ const Admin = () => {
             </CardHeader>
           </Card>
         </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Template image editor</CardTitle>
+            <CardDescription>
+              Upload a template image, place custom text at exact positions, then download a high-quality PNG.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-6">
+            <div className="grid gap-6 xl:grid-cols-[1.1fr_1.4fr]">
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="template-image">Template image</Label>
+                  <Input
+                    id="template-image"
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(event) => setTemplateFile(event.target.files?.[0] ?? null)}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Best quality is retained by exporting to PNG at the original image dimensions.
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <Label>Text layers</Label>
+                  <Button type="button" variant="outline" onClick={addTemplateLayer}>
+                    <Plus className="mr-2 h-4 w-4" /> Add text
+                  </Button>
+                </div>
+
+                <div className="space-y-3">
+                  {templateLayers.map((layer, index) => (
+                    <div key={layer.id} className="space-y-3 rounded-xl border border-border p-4">
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-semibold text-foreground">Layer {index + 1}</p>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeTemplateLayer(layer.id)}
+                          disabled={templateLayers.length === 1}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>Text</Label>
+                        <Textarea
+                          rows={3}
+                          value={layer.text}
+                          onChange={(event) => updateTemplateLayer(layer.id, { text: event.target.value })}
+                        />
+                      </div>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="space-y-2">
+                          <Label>X position (%)</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={layer.x}
+                            onChange={(event) => {
+                              const x = Number(event.target.value);
+                              updateTemplateLayer(layer.id, { x: Number.isFinite(x) ? x : 0 });
+                            }}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Y position (%)</Label>
+                          <Input
+                            type="number"
+                            min={0}
+                            max={100}
+                            value={layer.y}
+                            onChange={(event) => {
+                              const y = Number(event.target.value);
+                              updateTemplateLayer(layer.id, { y: Number.isFinite(y) ? y : 0 });
+                            }}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Font size (px)</Label>
+                          <Input
+                            type="number"
+                            min={8}
+                            value={layer.fontSize}
+                            onChange={(event) => {
+                              const fontSize = Number(event.target.value);
+                              updateTemplateLayer(layer.id, { fontSize: Number.isFinite(fontSize) ? fontSize : 8 });
+                            }}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Font weight</Label>
+                          <Input
+                            type="number"
+                            min={100}
+                            max={900}
+                            step={100}
+                            value={layer.fontWeight}
+                            onChange={(event) => {
+                              const fontWeight = Number(event.target.value);
+                              updateTemplateLayer(layer.id, { fontWeight: Number.isFinite(fontWeight) ? fontWeight : 700 });
+                            }}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Color</Label>
+                          <Input
+                            type="color"
+                            value={layer.color}
+                            onChange={(event) => updateTemplateLayer(layer.id, { color: event.target.value })}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Alignment</Label>
+                          <Select
+                            value={layer.align}
+                            onValueChange={(value) => updateTemplateLayer(layer.id, { align: value as TemplateTextAlign })}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select alignment" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="left">Left</SelectItem>
+                              <SelectItem value="center">Center</SelectItem>
+                              <SelectItem value="right">Right</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-6 flex items-center justify-between">
+                  <Label>Image layers</Label>
+                  <Button type="button" variant="outline" onClick={addTemplateImageLayer}>
+                    <Plus className="mr-2 h-4 w-4" /> Add image
+                  </Button>
+                </div>
+
+                {templateImageLayers.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No image layers yet.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {templateImageLayers.map((layer, index) => (
+                      <div key={layer.id} className="space-y-3 rounded-xl border border-border p-4">
+                        <div className="flex items-center justify-between">
+                          <p className="text-sm font-semibold text-foreground">Image {index + 1}</p>
+                          <Button type="button" variant="ghost" size="sm" onClick={() => removeTemplateImageLayer(layer.id)}>
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label>Image file</Label>
+                          <Input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={(event) => setTemplateImageLayerFile(layer.id, event.target.files?.[0] ?? null)}
+                          />
+                        </div>
+
+                        {layer.previewUrl ? (
+                          <img src={layer.previewUrl} alt={`Layer ${index + 1} preview`} className="h-20 rounded-lg border border-border object-contain" />
+                        ) : (
+                          <div className="flex h-16 items-center justify-center rounded-lg border border-dashed border-border text-xs text-muted-foreground">
+                            No image selected
+                          </div>
+                        )}
+
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="space-y-2">
+                            <Label>X position (%)</Label>
+                            <Input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={layer.x}
+                              onChange={(event) => {
+                                const x = Number(event.target.value);
+                                updateTemplateImageLayer(layer.id, { x: Number.isFinite(x) ? x : 0 });
+                              }}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label>Y position (%)</Label>
+                            <Input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={layer.y}
+                              onChange={(event) => {
+                                const y = Number(event.target.value);
+                                updateTemplateImageLayer(layer.id, { y: Number.isFinite(y) ? y : 0 });
+                              }}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label>Width (%)</Label>
+                            <Input
+                              type="number"
+                              min={1}
+                              max={100}
+                              value={layer.width}
+                              onChange={(event) => {
+                                const width = Number(event.target.value);
+                                updateTemplateImageLayer(layer.id, { width: Number.isFinite(width) ? width : 20 });
+                              }}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label>Opacity (%)</Label>
+                            <Input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={layer.opacity}
+                              onChange={(event) => {
+                                const opacity = Number(event.target.value);
+                                updateTemplateImageLayer(layer.id, { opacity: Number.isFinite(opacity) ? opacity : 100 });
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <Button type="button" onClick={() => void exportTemplateImage()} disabled={!templateFile || isTemplateExporting}>
+                  {isTemplateExporting ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="mr-2 h-4 w-4" />
+                  )}
+                  Download edited image
+                </Button>
+              </div>
+
+              <div className="space-y-3">
+                <Label>Live preview</Label>
+                {templatePreviewUrl ? (
+                  <div className="overflow-auto rounded-xl border border-border bg-muted/40 p-3">
+                    <div className="relative mx-auto w-fit">
+                      <img
+                        src={templatePreviewUrl}
+                        alt="Template preview"
+                        className="max-h-[560px] w-auto max-w-full rounded-lg"
+                      />
+                      <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg">
+                        {templateImageLayers.map((layer) => (
+                          layer.previewUrl ? (
+                            <img
+                              key={layer.id}
+                              src={layer.previewUrl}
+                              alt="Overlay"
+                              className="absolute"
+                              style={{
+                                left: `${layer.x}%`,
+                                top: `${layer.y}%`,
+                                width: `${Math.max(1, Math.min(100, layer.width))}%`,
+                                opacity: Math.max(0, Math.min(100, layer.opacity)) / 100,
+                              }}
+                            />
+                          ) : null
+                        ))}
+                        {templateLayers.map((layer) => (
+                          <p
+                            key={layer.id}
+                            className="absolute whitespace-pre-wrap"
+                            style={{
+                              left: `${layer.x}%`,
+                              top: `${layer.y}%`,
+                              color: layer.color,
+                              fontSize: `${Math.max(8, layer.fontSize)}px`,
+                              fontWeight: Math.max(100, Math.min(900, layer.fontWeight)),
+                              textAlign: layer.align,
+                              transform: layer.align === "center"
+                                ? "translateX(-50%)"
+                                : layer.align === "right"
+                                  ? "translateX(-100%)"
+                                  : "none",
+                            }}
+                          >
+                            {layer.text}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex min-h-72 items-center justify-center rounded-xl border border-dashed border-border bg-muted text-sm text-muted-foreground">
+                    Upload a template image to start editing.
+                  </div>
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>

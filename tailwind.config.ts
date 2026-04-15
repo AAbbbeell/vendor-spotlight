@@ -14,8 +14,8 @@ export default {
       },
     },
     fontFamily: {
-      sans: ["Alegreya Sans", "system-ui", "sans-serif"],
-      display: ["Syne", "Alegreya Sans", "sans-serif"],
+      sans: ["Raleway", "system-ui", "sans-serif"],
+      display: ["Raleway", "system-ui", "sans-serif"],
     },
     extend: {
       colors: {

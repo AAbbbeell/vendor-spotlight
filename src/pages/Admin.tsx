@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Download, Loader2, LogOut, PencilLine, Plus, Search, Shield, Trash2 } from "lucide-react";
 import { Session } from "@supabase/supabase-js";
 import { toast } from "sonner";
@@ -66,6 +66,16 @@ interface TemplateImageLayer {
   width: number;
   opacity: number;
 }
+
+interface TemplateLayoutPreset {
+  textLayers: TemplateTextLayer[];
+  imageLayers: Array<Pick<TemplateImageLayer, "x" | "y" | "width" | "opacity">>;
+  templateImageDataUrl?: string;
+  templateImageName?: string;
+  templateImageType?: string;
+}
+
+const TEMPLATE_PRESET_STORAGE_KEY = "template-layout-presets-v1";
 
 const uploadVendorAsset = async (
   file: File,
@@ -135,6 +145,29 @@ const slugify = (value: string) =>
 
 const countExistingImages = (value: string) => splitList(value).length;
 const countExistingVideos = (value: string) => splitList(value).length;
+
+const fileToDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("Unable to read selected image."));
+    reader.readAsDataURL(file);
+  });
+
+const dataUrlToFile = (dataUrl: string, fileName: string, fileType: string) => {
+  const [meta, base64Payload] = dataUrl.split(",");
+  if (!meta || !base64Payload) {
+    throw new Error("Invalid preset image format.");
+  }
+
+  const binary = atob(base64Payload);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+
+  return new File([bytes], fileName, { type: fileType || "image/png" });
+};
 
 const toFormState = (vendor: Vendor): VendorFormState => ({
   id: vendor.id,
@@ -227,7 +260,11 @@ const Admin = () => {
     },
   ]);
   const [templateImageLayers, setTemplateImageLayers] = useState<TemplateImageLayer[]>([]);
+  const [selectedTemplatePreset, setSelectedTemplatePreset] = useState("");
+  const [templatePresetNames, setTemplatePresetNames] = useState<string[]>([]);
+  const [isTemplatePresetLoaded, setIsTemplatePresetLoaded] = useState(false);
   const [isTemplateExporting, setIsTemplateExporting] = useState(false);
+  const templatePreviewImageRef = useRef<HTMLImageElement | null>(null);
 
   useEffect(() => {
     if (!bannerFile) {
@@ -294,14 +331,14 @@ const Admin = () => {
   }, [templateFile]);
 
   useEffect(() => {
-    return () => {
-      templateImageLayers.forEach((layer) => {
-        if (layer.previewUrl) {
-          URL.revokeObjectURL(layer.previewUrl);
-        }
-      });
-    };
-  }, [templateImageLayers]);
+    try {
+      const raw = localStorage.getItem(TEMPLATE_PRESET_STORAGE_KEY);
+      const parsed = raw ? (JSON.parse(raw) as Record<string, TemplateLayoutPreset>) : {};
+      setTemplatePresetNames(Object.keys(parsed).sort((a, b) => a.localeCompare(b)));
+    } catch {
+      setTemplatePresetNames([]);
+    }
+  }, []);
 
   useEffect(() => {
     if (!supabase) {
@@ -487,6 +524,7 @@ const Admin = () => {
   };
 
   const addTemplateLayer = () => {
+    setIsTemplatePresetLoaded(false);
     setTemplateLayers((current) => [
       ...current,
       {
@@ -511,6 +549,7 @@ const Admin = () => {
   };
 
   const addTemplateImageLayer = () => {
+    setIsTemplatePresetLoaded(false);
     setTemplateImageLayers((current) => [
       ...current,
       {
@@ -560,6 +599,123 @@ const Admin = () => {
     });
   };
 
+  const readTemplatePresets = (): Record<string, TemplateLayoutPreset> => {
+    try {
+      const raw = localStorage.getItem(TEMPLATE_PRESET_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as Record<string, TemplateLayoutPreset>) : {};
+    } catch {
+      return {};
+    }
+  };
+
+  const writeTemplatePresets = (presets: Record<string, TemplateLayoutPreset>) => {
+    localStorage.setItem(TEMPLATE_PRESET_STORAGE_KEY, JSON.stringify(presets));
+    setTemplatePresetNames(Object.keys(presets).sort((a, b) => a.localeCompare(b)));
+  };
+
+  const updatePresetTemplateImage = async (presetName: string, file: File | null) => {
+    if (!presetName) {
+      return;
+    }
+
+    const presets = readTemplatePresets();
+    const preset = presets[presetName];
+    if (!preset) {
+      return;
+    }
+
+    if (!file) {
+      presets[presetName] = {
+        ...preset,
+        templateImageDataUrl: undefined,
+        templateImageName: undefined,
+        templateImageType: undefined,
+      };
+      writeTemplatePresets(presets);
+      return;
+    }
+
+    const dataUrl = await fileToDataUrl(file);
+    presets[presetName] = {
+      ...preset,
+      templateImageDataUrl: dataUrl,
+      templateImageName: file.name,
+      templateImageType: file.type,
+    };
+    writeTemplatePresets(presets);
+  };
+
+  const handleTemplateImageChange = async (file: File | null) => {
+    setTemplateFile(file);
+
+    if (!selectedTemplatePreset) {
+      return;
+    }
+
+    try {
+      await updatePresetTemplateImage(selectedTemplatePreset, file);
+      if (file) {
+        toast.success("Template image saved to selected preset.");
+      }
+    } catch {
+      toast.error("Could not save template image in preset. The image may be too large for browser storage.");
+    }
+  };
+
+  const loadTemplatePreset = (name: string) => {
+    const presets = readTemplatePresets();
+    const preset = presets[name];
+
+    if (!preset) {
+      toast.error("Selected preset was not found.");
+      return;
+    }
+
+    templateImageLayers.forEach((layer) => {
+      if (layer.previewUrl) {
+        URL.revokeObjectURL(layer.previewUrl);
+      }
+    });
+
+    setTemplateLayers(
+      preset.textLayers.map((layer) => ({
+        ...layer,
+        id: crypto.randomUUID(),
+      })),
+    );
+    setTemplateImageLayers(
+      preset.imageLayers.map((layer) => ({
+        id: crypto.randomUUID(),
+        file: null,
+        previewUrl: "",
+        x: layer.x,
+        y: layer.y,
+        width: layer.width,
+        opacity: layer.opacity,
+      })),
+    );
+
+    if (preset.templateImageDataUrl) {
+      try {
+        const file = dataUrlToFile(
+          preset.templateImageDataUrl,
+          preset.templateImageName ?? "preset-template.png",
+          preset.templateImageType ?? "image/png",
+        );
+        setTemplateFile(file);
+      } catch {
+        setTemplateFile(null);
+        toast.error("Preset layout loaded, but template image could not be restored.");
+      }
+    } else {
+      setTemplateFile(null);
+    }
+
+    setSelectedTemplatePreset(name);
+    setIsTemplatePresetLoaded(true);
+    toast.success(`Preset \"${name}\" loaded.${preset.templateImageDataUrl ? "" : " Re-upload template and overlay images if needed."}`);
+  };
+
   const exportTemplateImage = async () => {
     if (!templateFile) {
       toast.error("Select a template image first.");
@@ -578,6 +734,13 @@ const Admin = () => {
       if (!context) {
         throw new Error("Canvas is not available in this browser.");
       }
+
+      // Keep exported text visually consistent with the preview size.
+      const previewWidth = templatePreviewImageRef.current?.clientWidth ?? 0;
+      const previewHeight = templatePreviewImageRef.current?.clientHeight ?? 0;
+      const scaleX = previewWidth > 0 ? canvas.width / previewWidth : 1;
+      const scaleY = previewHeight > 0 ? canvas.height / previewHeight : 1;
+      const textScale = Number.isFinite((scaleX + scaleY) / 2) ? (scaleX + scaleY) / 2 : 1;
 
       context.imageSmoothingEnabled = true;
       context.imageSmoothingQuality = "high";
@@ -608,7 +771,7 @@ const Admin = () => {
 
         const x = (Math.max(0, Math.min(100, layer.x)) / 100) * canvas.width;
         const y = (Math.max(0, Math.min(100, layer.y)) / 100) * canvas.height;
-        const safeFontSize = Math.max(8, layer.fontSize);
+        const safeFontSize = Math.max(8, layer.fontSize) * textScale;
         const safeWeight = Math.max(100, Math.min(900, layer.fontWeight));
         const lines = layer.text.split("\n");
 
@@ -796,132 +959,55 @@ const Admin = () => {
                     id="template-image"
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
-                    onChange={(event) => setTemplateFile(event.target.files?.[0] ?? null)}
+                    onChange={(event) => {
+                      void handleTemplateImageChange(event.target.files?.[0] ?? null);
+                    }}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Best quality is retained by exporting to PNG at the original image dimensions.
+                    Best quality is retained by exporting to PNG at the original image dimensions. When a preset is selected, this image is also saved into that preset.
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <Label>Text layers</Label>
-                  <Button type="button" variant="outline" onClick={addTemplateLayer}>
-                    <Plus className="mr-2 h-4 w-4" /> Add text
-                  </Button>
-                </div>
-
-                <div className="space-y-3">
-                  {templateLayers.map((layer, index) => (
-                    <div key={layer.id} className="space-y-3 rounded-xl border border-border p-4">
-                      <div className="flex items-center justify-between">
-                        <p className="text-sm font-semibold text-foreground">Layer {index + 1}</p>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => removeTemplateLayer(layer.id)}
-                          disabled={templateLayers.length === 1}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label>Text</Label>
-                        <Textarea
-                          rows={3}
-                          value={layer.text}
-                          onChange={(event) => updateTemplateLayer(layer.id, { text: event.target.value })}
-                        />
-                      </div>
-
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <div className="space-y-2">
-                          <Label>X position (%)</Label>
-                          <Input
-                            type="number"
-                            min={0}
-                            max={100}
-                            value={layer.x}
-                            onChange={(event) => {
-                              const x = Number(event.target.value);
-                              updateTemplateLayer(layer.id, { x: Number.isFinite(x) ? x : 0 });
-                            }}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Y position (%)</Label>
-                          <Input
-                            type="number"
-                            min={0}
-                            max={100}
-                            value={layer.y}
-                            onChange={(event) => {
-                              const y = Number(event.target.value);
-                              updateTemplateLayer(layer.id, { y: Number.isFinite(y) ? y : 0 });
-                            }}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Font size (px)</Label>
-                          <Input
-                            type="number"
-                            min={8}
-                            value={layer.fontSize}
-                            onChange={(event) => {
-                              const fontSize = Number(event.target.value);
-                              updateTemplateLayer(layer.id, { fontSize: Number.isFinite(fontSize) ? fontSize : 8 });
-                            }}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Font weight</Label>
-                          <Input
-                            type="number"
-                            min={100}
-                            max={900}
-                            step={100}
-                            value={layer.fontWeight}
-                            onChange={(event) => {
-                              const fontWeight = Number(event.target.value);
-                              updateTemplateLayer(layer.id, { fontWeight: Number.isFinite(fontWeight) ? fontWeight : 700 });
-                            }}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Color</Label>
-                          <Input
-                            type="color"
-                            value={layer.color}
-                            onChange={(event) => updateTemplateLayer(layer.id, { color: event.target.value })}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Alignment</Label>
-                          <Select
-                            value={layer.align}
-                            onValueChange={(value) => updateTemplateLayer(layer.id, { align: value as TemplateTextAlign })}
-                          >
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select alignment" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="left">Left</SelectItem>
-                              <SelectItem value="center">Center</SelectItem>
-                              <SelectItem value="right">Right</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                <div className="space-y-3 rounded-xl border border-border p-4">
+                  <div className="space-y-2">
+                    <Label>Preset layout</Label>
+                    <Select
+                      value={selectedTemplatePreset}
+                      onValueChange={(value) => {
+                        setSelectedTemplatePreset(value);
+                        loadTemplatePreset(value);
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Choose a saved layout" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {templatePresetNames.length === 0 ? (
+                          <SelectItem value="__no-presets" disabled>
+                            No saved presets
+                          </SelectItem>
+                        ) : (
+                          templatePresetNames.map((name) => (
+                            <SelectItem key={name} value={name}>
+                              {name}
+                            </SelectItem>
+                          ))
+                        )}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      Presets auto-load when selected. They keep text and image positions/styles; image files are re-uploaded after load.
+                    </p>
+                  </div>
                 </div>
 
                 <div className="mt-6 flex items-center justify-between">
                   <Label>Image layers</Label>
-                  <Button type="button" variant="outline" onClick={addTemplateImageLayer}>
-                    <Plus className="mr-2 h-4 w-4" /> Add image
-                  </Button>
+                  {!isTemplatePresetLoaded && (
+                    <Button type="button" variant="outline" onClick={addTemplateImageLayer}>
+                      <Plus className="mr-2 h-4 w-4" /> Add image
+                    </Button>
+                  )}
                 </div>
 
                 {templateImageLayers.length === 0 ? (
@@ -932,9 +1018,11 @@ const Admin = () => {
                       <div key={layer.id} className="space-y-3 rounded-xl border border-border p-4">
                         <div className="flex items-center justify-between">
                           <p className="text-sm font-semibold text-foreground">Image {index + 1}</p>
-                          <Button type="button" variant="ghost" size="sm" onClick={() => removeTemplateImageLayer(layer.id)}>
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          {!isTemplatePresetLoaded && (
+                            <Button type="button" variant="ghost" size="sm" onClick={() => removeTemplateImageLayer(layer.id)}>
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
                         </div>
 
                         <div className="space-y-2">
@@ -954,6 +1042,104 @@ const Admin = () => {
                           </div>
                         )}
 
+                        {!isTemplatePresetLoaded && (
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="space-y-2">
+                              <Label>X position (%)</Label>
+                              <Input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={layer.x}
+                                onChange={(event) => {
+                                  const x = Number(event.target.value);
+                                  updateTemplateImageLayer(layer.id, { x: Number.isFinite(x) ? x : 0 });
+                                }}
+                              />
+                            </div>
+                            <div className="space-y-2">
+                              <Label>Y position (%)</Label>
+                              <Input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={layer.y}
+                                onChange={(event) => {
+                                  const y = Number(event.target.value);
+                                  updateTemplateImageLayer(layer.id, { y: Number.isFinite(y) ? y : 0 });
+                                }}
+                              />
+                            </div>
+                            <div className="space-y-2">
+                              <Label>Width (%)</Label>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={100}
+                                value={layer.width}
+                                onChange={(event) => {
+                                  const width = Number(event.target.value);
+                                  updateTemplateImageLayer(layer.id, { width: Number.isFinite(width) ? width : 20 });
+                                }}
+                              />
+                            </div>
+                            <div className="space-y-2">
+                              <Label>Opacity (%)</Label>
+                              <Input
+                                type="number"
+                                min={0}
+                                max={100}
+                                value={layer.opacity}
+                                onChange={(event) => {
+                                  const opacity = Number(event.target.value);
+                                  updateTemplateImageLayer(layer.id, { opacity: Number.isFinite(opacity) ? opacity : 100 });
+                                }}
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between">
+                  <Label>Text layers</Label>
+                  {!isTemplatePresetLoaded && (
+                    <Button type="button" variant="outline" onClick={addTemplateLayer}>
+                      <Plus className="mr-2 h-4 w-4" /> Add text
+                    </Button>
+                  )}
+                </div>
+
+                <div className="space-y-3">
+                  {templateLayers.map((layer, index) => (
+                    <div key={layer.id} className="space-y-3 rounded-xl border border-border p-4">
+                      <div className="flex items-center justify-between">
+                        <p className="text-sm font-semibold text-foreground">Layer {index + 1}</p>
+                        {!isTemplatePresetLoaded && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => removeTemplateLayer(layer.id)}
+                            disabled={templateLayers.length === 1}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label>Text</Label>
+                        <Textarea
+                          rows={3}
+                          value={layer.text}
+                          onChange={(event) => updateTemplateLayer(layer.id, { text: event.target.value })}
+                        />
+                      </div>
+
+                      {!isTemplatePresetLoaded && (
                         <div className="grid gap-3 sm:grid-cols-2">
                           <div className="space-y-2">
                             <Label>X position (%)</Label>
@@ -964,7 +1150,7 @@ const Admin = () => {
                               value={layer.x}
                               onChange={(event) => {
                                 const x = Number(event.target.value);
-                                updateTemplateImageLayer(layer.id, { x: Number.isFinite(x) ? x : 0 });
+                                updateTemplateLayer(layer.id, { x: Number.isFinite(x) ? x : 0 });
                               }}
                             />
                           </div>
@@ -977,41 +1163,65 @@ const Admin = () => {
                               value={layer.y}
                               onChange={(event) => {
                                 const y = Number(event.target.value);
-                                updateTemplateImageLayer(layer.id, { y: Number.isFinite(y) ? y : 0 });
+                                updateTemplateLayer(layer.id, { y: Number.isFinite(y) ? y : 0 });
                               }}
                             />
                           </div>
                           <div className="space-y-2">
-                            <Label>Width (%)</Label>
+                            <Label>Font size (px)</Label>
                             <Input
                               type="number"
-                              min={1}
-                              max={100}
-                              value={layer.width}
+                              min={8}
+                              value={layer.fontSize}
                               onChange={(event) => {
-                                const width = Number(event.target.value);
-                                updateTemplateImageLayer(layer.id, { width: Number.isFinite(width) ? width : 20 });
+                                const fontSize = Number(event.target.value);
+                                updateTemplateLayer(layer.id, { fontSize: Number.isFinite(fontSize) ? fontSize : 8 });
                               }}
                             />
                           </div>
                           <div className="space-y-2">
-                            <Label>Opacity (%)</Label>
+                            <Label>Font weight</Label>
                             <Input
                               type="number"
-                              min={0}
-                              max={100}
-                              value={layer.opacity}
+                              min={100}
+                              max={900}
+                              step={100}
+                              value={layer.fontWeight}
                               onChange={(event) => {
-                                const opacity = Number(event.target.value);
-                                updateTemplateImageLayer(layer.id, { opacity: Number.isFinite(opacity) ? opacity : 100 });
+                                const fontWeight = Number(event.target.value);
+                                updateTemplateLayer(layer.id, { fontWeight: Number.isFinite(fontWeight) ? fontWeight : 700 });
                               }}
                             />
+                          </div>
+                          <div className="space-y-2">
+                            <Label>Color</Label>
+                            <Input
+                              type="color"
+                              value={layer.color}
+                              onChange={(event) => updateTemplateLayer(layer.id, { color: event.target.value })}
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label>Alignment</Label>
+                            <Select
+                              value={layer.align}
+                              onValueChange={(value) => updateTemplateLayer(layer.id, { align: value as TemplateTextAlign })}
+                            >
+                              <SelectTrigger>
+                                <SelectValue placeholder="Select alignment" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="left">Left</SelectItem>
+                                <SelectItem value="center">Center</SelectItem>
+                                <SelectItem value="right">Right</SelectItem>
+                              </SelectContent>
+                            </Select>
                           </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  ))}
+                </div>
 
                 <Button type="button" onClick={() => void exportTemplateImage()} disabled={!templateFile || isTemplateExporting}>
                   {isTemplateExporting ? (
@@ -1029,6 +1239,7 @@ const Admin = () => {
                   <div className="overflow-auto rounded-xl border border-border bg-muted/40 p-3">
                     <div className="relative mx-auto w-fit">
                       <img
+                        ref={templatePreviewImageRef}
                         src={templatePreviewUrl}
                         alt="Template preview"
                         className="max-h-[560px] w-auto max-w-full rounded-lg"

@@ -354,7 +354,7 @@ const Admin = () => {
 
   useEffect(() => {
     const loadTemplatePresets = async () => {
-      if (!supabase || !session?.user?.id) {
+      if (!supabase) {
         const localPresets = readLocalTemplatePresets();
         setTemplatePresets(localPresets);
         setTemplatePresetNames(Object.keys(localPresets).sort((a, b) => a.localeCompare(b)));
@@ -364,7 +364,6 @@ const Admin = () => {
       const { data, error } = await supabase
         .from("template_presets")
         .select("name,preset")
-        .eq("user_id", session.user.id)
         .order("name", { ascending: true });
 
       if (error) {
@@ -649,14 +648,13 @@ const Admin = () => {
   const persistTemplatePreset = async (name: string, preset: TemplateLayoutPreset) => {
     const nextPresets = { ...templatePresets, [name]: preset };
 
-    if (supabase && session?.user?.id) {
+    if (supabase) {
       const { error } = await supabase.from("template_presets").upsert(
         {
-          user_id: session.user.id,
           name,
           preset,
         },
-        { onConflict: "user_id,name" },
+        { onConflict: "name" },
       );
 
       if (error) {

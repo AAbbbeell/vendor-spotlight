@@ -719,6 +719,50 @@ const Admin = () => {
     toast.success(`Preset \"${name}\" loaded.${preset.templateImageDataUrl ? "" : " Re-upload template and overlay images if needed."}`);
   };
 
+  const saveLoadedPreset = async () => {
+    if (!selectedTemplatePreset) {
+      toast.error("Select and load a preset before saving.");
+      return;
+    }
+
+    const presets = readTemplatePresets();
+    const existingPreset = presets[selectedTemplatePreset];
+    if (!existingPreset) {
+      toast.error("Selected preset was not found.");
+      return;
+    }
+
+    try {
+      let templateImageDataUrl = existingPreset.templateImageDataUrl;
+      let templateImageName = existingPreset.templateImageName;
+      let templateImageType = existingPreset.templateImageType;
+
+      if (templateFile) {
+        templateImageDataUrl = await fileToDataUrl(templateFile);
+        templateImageName = templateFile.name;
+        templateImageType = templateFile.type;
+      }
+
+      presets[selectedTemplatePreset] = {
+        textLayers: templateLayers,
+        imageLayers: templateImageLayers.map((layer) => ({
+          x: layer.x,
+          y: layer.y,
+          width: layer.width,
+          opacity: layer.opacity,
+        })),
+        templateImageDataUrl,
+        templateImageName,
+        templateImageType,
+      };
+
+      writeTemplatePresets(presets);
+      toast.success(`Preset \"${selectedTemplatePreset}\" updated.`);
+    } catch {
+      toast.error("Could not save this preset. The image may be too large for browser storage.");
+    }
+  };
+
   const exportTemplateImage = async () => {
     if (!templateFile) {
       toast.error("Select a template image first.");
@@ -748,6 +792,11 @@ const Admin = () => {
       context.imageSmoothingEnabled = true;
       context.imageSmoothingQuality = "high";
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      // Ensure canvas text metrics use the same loaded font as the preview.
+      if ("fonts" in document) {
+        await document.fonts.ready;
+      }
 
       for (const layer of templateImageLayers) {
         if (!layer.file) {
@@ -1022,6 +1071,17 @@ const Admin = () => {
                       Presets auto-load when selected. They keep text and image positions/styles; image files are re-uploaded after load.
                     </p>
                   </div>
+
+                  {selectedTemplatePreset && (
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" variant="outline" onClick={() => setIsTemplatePresetLoaded(false)}>
+                        Unlock layout editing
+                      </Button>
+                      <Button type="button" variant="outline" onClick={() => void saveLoadedPreset()}>
+                        Save loaded preset
+                      </Button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-6 flex items-center justify-between">
@@ -1265,7 +1325,7 @@ const Admin = () => {
                         ref={templatePreviewImageRef}
                         src={templatePreviewUrl}
                         alt="Template preview"
-                        className="max-h-[560px] w-auto max-w-full rounded-lg"
+                        className="block max-h-[560px] w-auto max-w-full rounded-lg"
                       />
                       <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg">
                         {templateImageLayers.map((layer) => (
@@ -1287,13 +1347,15 @@ const Admin = () => {
                         {templateLayers.map((layer) => (
                           <p
                             key={layer.id}
-                            className="absolute whitespace-pre-wrap"
+                            className="absolute m-0 whitespace-pre-wrap"
                             style={{
                               left: `${layer.x}%`,
                               top: `${layer.y}%`,
                               color: layer.color,
                               fontSize: `${Math.max(8, layer.fontSize)}px`,
                               fontWeight: Math.max(100, Math.min(900, layer.fontWeight)),
+                              fontFamily: "Raleway, sans-serif",
+                              lineHeight: 1.2,
                               textAlign: layer.align,
                               transform: layer.align === "center"
                                 ? "translateX(-50%)"

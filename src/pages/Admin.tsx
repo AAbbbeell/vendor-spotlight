@@ -76,6 +76,11 @@ interface TemplateLayoutPreset {
   templateImageType?: string;
 }
 
+interface TemplatePresetRow {
+  name: string;
+  preset: TemplateLayoutPreset;
+}
+
 const TEMPLATE_PRESET_STORAGE_KEY = "template-layout-presets-v1";
 
 const uploadVendorAsset = async (
@@ -168,6 +173,19 @@ const dataUrlToFile = (dataUrl: string, fileName: string, fileType: string) => {
   }
 
   return new File([bytes], fileName, { type: fileType || "image/png" });
+};
+
+const readLocalTemplatePresets = (): Record<string, TemplateLayoutPreset> => {
+  try {
+    const raw = localStorage.getItem(TEMPLATE_PRESET_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, TemplateLayoutPreset>) : {};
+  } catch {
+    return {};
+  }
+};
+
+const writeLocalTemplatePresets = (presets: Record<string, TemplateLayoutPreset>) => {
+  localStorage.setItem(TEMPLATE_PRESET_STORAGE_KEY, JSON.stringify(presets));
 };
 
 const toFormState = (vendor: Vendor): VendorFormState => ({
@@ -263,6 +281,7 @@ const Admin = () => {
     },
   ]);
   const [templateImageLayers, setTemplateImageLayers] = useState<TemplateImageLayer[]>([]);
+  const [templatePresets, setTemplatePresets] = useState<Record<string, TemplateLayoutPreset>>({});
   const [selectedTemplatePreset, setSelectedTemplatePreset] = useState("");
   const [templatePresetNames, setTemplatePresetNames] = useState<string[]>([]);
   const [isTemplatePresetLoaded, setIsTemplatePresetLoaded] = useState(false);
@@ -334,14 +353,39 @@ const Admin = () => {
   }, [templateFile]);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(TEMPLATE_PRESET_STORAGE_KEY);
-      const parsed = raw ? (JSON.parse(raw) as Record<string, TemplateLayoutPreset>) : {};
-      setTemplatePresetNames(Object.keys(parsed).sort((a, b) => a.localeCompare(b)));
-    } catch {
-      setTemplatePresetNames([]);
-    }
-  }, []);
+    const loadTemplatePresets = async () => {
+      if (!supabase || !session?.user?.id) {
+        const localPresets = readLocalTemplatePresets();
+        setTemplatePresets(localPresets);
+        setTemplatePresetNames(Object.keys(localPresets).sort((a, b) => a.localeCompare(b)));
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("template_presets")
+        .select("name,preset")
+        .eq("user_id", session.user.id)
+        .order("name", { ascending: true });
+
+      if (error) {
+        const localPresets = readLocalTemplatePresets();
+        setTemplatePresets(localPresets);
+        setTemplatePresetNames(Object.keys(localPresets).sort((a, b) => a.localeCompare(b)));
+        toast.error("Could not load cloud presets. Using local presets on this device.");
+        return;
+      }
+
+      const cloudPresets: Record<string, TemplateLayoutPreset> = {};
+      (data as TemplatePresetRow[]).forEach((item) => {
+        cloudPresets[item.name] = item.preset;
+      });
+
+      setTemplatePresets(cloudPresets);
+      setTemplatePresetNames(Object.keys(cloudPresets).sort((a, b) => a.localeCompare(b)));
+    };
+
+    void loadTemplatePresets();
+  }, [session]);
 
   useEffect(() => {
     if (!supabase) {
@@ -602,18 +646,28 @@ const Admin = () => {
     });
   };
 
-  const readTemplatePresets = (): Record<string, TemplateLayoutPreset> => {
-    try {
-      const raw = localStorage.getItem(TEMPLATE_PRESET_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as Record<string, TemplateLayoutPreset>) : {};
-    } catch {
-      return {};
-    }
-  };
+  const persistTemplatePreset = async (name: string, preset: TemplateLayoutPreset) => {
+    const nextPresets = { ...templatePresets, [name]: preset };
 
-  const writeTemplatePresets = (presets: Record<string, TemplateLayoutPreset>) => {
-    localStorage.setItem(TEMPLATE_PRESET_STORAGE_KEY, JSON.stringify(presets));
-    setTemplatePresetNames(Object.keys(presets).sort((a, b) => a.localeCompare(b)));
+    if (supabase && session?.user?.id) {
+      const { error } = await supabase.from("template_presets").upsert(
+        {
+          user_id: session.user.id,
+          name,
+          preset,
+        },
+        { onConflict: "user_id,name" },
+      );
+
+      if (error) {
+        throw new Error(error.message);
+      }
+    } else {
+      writeLocalTemplatePresets(nextPresets);
+    }
+
+    setTemplatePresets(nextPresets);
+    setTemplatePresetNames(Object.keys(nextPresets).sort((a, b) => a.localeCompare(b)));
   };
 
   const updatePresetTemplateImage = async (presetName: string, file: File | null) => {
@@ -621,31 +675,28 @@ const Admin = () => {
       return;
     }
 
-    const presets = readTemplatePresets();
-    const preset = presets[presetName];
+    const preset = templatePresets[presetName];
     if (!preset) {
       return;
     }
 
     if (!file) {
-      presets[presetName] = {
+      await persistTemplatePreset(presetName, {
         ...preset,
         templateImageDataUrl: undefined,
         templateImageName: undefined,
         templateImageType: undefined,
-      };
-      writeTemplatePresets(presets);
+      });
       return;
     }
 
     const dataUrl = await fileToDataUrl(file);
-    presets[presetName] = {
+    await persistTemplatePreset(presetName, {
       ...preset,
       templateImageDataUrl: dataUrl,
       templateImageName: file.name,
       templateImageType: file.type,
-    };
-    writeTemplatePresets(presets);
+    });
   };
 
   const handleTemplateImageChange = async (file: File | null) => {
@@ -666,8 +717,7 @@ const Admin = () => {
   };
 
   const loadTemplatePreset = (name: string) => {
-    const presets = readTemplatePresets();
-    const preset = presets[name];
+    const preset = templatePresets[name];
 
     if (!preset) {
       toast.error("Selected preset was not found.");
@@ -725,8 +775,7 @@ const Admin = () => {
       return;
     }
 
-    const presets = readTemplatePresets();
-    const existingPreset = presets[selectedTemplatePreset];
+    const existingPreset = templatePresets[selectedTemplatePreset];
     if (!existingPreset) {
       toast.error("Selected preset was not found.");
       return;
@@ -743,7 +792,7 @@ const Admin = () => {
         templateImageType = templateFile.type;
       }
 
-      presets[selectedTemplatePreset] = {
+      await persistTemplatePreset(selectedTemplatePreset, {
         textLayers: templateLayers,
         imageLayers: templateImageLayers.map((layer) => ({
           x: layer.x,
@@ -754,9 +803,7 @@ const Admin = () => {
         templateImageDataUrl,
         templateImageName,
         templateImageType,
-      };
-
-      writeTemplatePresets(presets);
+      });
       toast.success(`Preset \"${selectedTemplatePreset}\" updated.`);
     } catch {
       toast.error("Could not save this preset. The image may be too large for browser storage.");

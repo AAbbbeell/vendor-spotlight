@@ -45,7 +45,7 @@ export const eventInfo = {
   date: "Director of Socials (NAUS ONDO) X Director of Welfare (UNIMED)",
   location: "Ondo State",
   description:
-    "NAUS ONDO Food Drive is dedicated to fighting hunger and supporting local food initiatives. Partner with us to make a difference in our community.",
+    "NAUS ONDO Food Drive is dedicated to helping students and supporting local food initiatives. Partner with us to make a difference in our community.",
 };
 
 export const vendors: Vendor[] = [

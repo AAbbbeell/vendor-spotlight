@@ -51,3 +51,7 @@ The migration allows public reads so the storefront can load vendor data, while 
 ## Image uploads
 
 Apply `supabase/migrations/0002_vendor_assets_bucket.sql` to create the public `vendor-assets` Storage bucket and enable authenticated uploads for banners, logos, gallery images, and videos.
+
+## Template editor presets
+
+Apply `supabase/migrations/0003_template_layout_presets.sql` to enable cross-device template preset persistence per authenticated admin user.

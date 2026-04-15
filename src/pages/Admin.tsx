@@ -269,7 +269,12 @@ const Admin = () => {
   const [templatePresetNames, setTemplatePresetNames] = useState<string[]>([]);
   const [isTemplatePresetLoaded, setIsTemplatePresetLoaded] = useState(false);
   const [isTemplateExporting, setIsTemplateExporting] = useState(false);
+  const [templateNaturalWidth, setTemplateNaturalWidth] = useState(0);
+  const [templateRenderWidth, setTemplateRenderWidth] = useState(0);
   const templatePreviewImageRef = useRef<HTMLImageElement | null>(null);
+  const previewScale = templateNaturalWidth > 0 && templateRenderWidth > 0
+    ? templateRenderWidth / templateNaturalWidth
+    : 1;
 
   useEffect(() => {
     if (!bannerFile) {
@@ -326,6 +331,8 @@ const Admin = () => {
   useEffect(() => {
     if (!templateFile) {
       setTemplatePreviewUrl("");
+      setTemplateNaturalWidth(0);
+      setTemplateRenderWidth(0);
       return;
     }
 
@@ -334,6 +341,24 @@ const Admin = () => {
 
     return () => URL.revokeObjectURL(previewUrl);
   }, [templateFile]);
+
+  useEffect(() => {
+    if (!templatePreviewImageRef.current) {
+      return;
+    }
+
+    const updateRenderWidth = () => {
+      const width = templatePreviewImageRef.current?.clientWidth ?? 0;
+      setTemplateRenderWidth(width);
+    };
+
+    updateRenderWidth();
+    window.addEventListener("resize", updateRenderWidth);
+
+    return () => {
+      window.removeEventListener("resize", updateRenderWidth);
+    };
+  }, [templatePreviewUrl]);
 
   useEffect(() => {
     const loadTemplatePresets = async () => {
@@ -890,13 +915,6 @@ const Admin = () => {
         throw new Error("Canvas is not available in this browser.");
       }
 
-      // Keep exported text visually consistent with the preview size.
-      const previewWidth = templatePreviewImageRef.current?.clientWidth ?? 0;
-      const previewHeight = templatePreviewImageRef.current?.clientHeight ?? 0;
-      const scaleX = previewWidth > 0 ? canvas.width / previewWidth : 1;
-      const scaleY = previewHeight > 0 ? canvas.height / previewHeight : 1;
-      const textScale = Number.isFinite((scaleX + scaleY) / 2) ? (scaleX + scaleY) / 2 : 1;
-
       context.imageSmoothingEnabled = true;
       context.imageSmoothingQuality = "high";
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
@@ -931,7 +949,7 @@ const Admin = () => {
 
         const x = (Math.max(0, Math.min(100, layer.x)) / 100) * canvas.width;
         const y = (Math.max(0, Math.min(100, layer.y)) / 100) * canvas.height;
-        const safeFontSize = Math.max(8, layer.fontSize) * textScale;
+        const safeFontSize = Math.max(8, layer.fontSize);
         const safeWeight = Math.max(100, Math.min(900, layer.fontWeight));
         const lines = layer.text.split("\n");
 
@@ -1434,6 +1452,10 @@ const Admin = () => {
                         src={templatePreviewUrl}
                         alt="Template preview"
                         className="block max-h-[560px] w-auto max-w-full rounded-lg"
+                        onLoad={(event) => {
+                          setTemplateNaturalWidth(event.currentTarget.naturalWidth);
+                          setTemplateRenderWidth(event.currentTarget.clientWidth);
+                        }}
                       />
                       <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg">
                         {templateImageLayers.map((layer) => (
@@ -1460,7 +1482,7 @@ const Admin = () => {
                               left: `${layer.x}%`,
                               top: `${layer.y}%`,
                               color: layer.color,
-                              fontSize: `${Math.max(8, layer.fontSize)}px`,
+                              fontSize: `${Math.max(8, layer.fontSize) * previewScale}px`,
                               fontWeight: Math.max(100, Math.min(900, layer.fontWeight)),
                               fontFamily: "Raleway, sans-serif",
                               lineHeight: 1.2,

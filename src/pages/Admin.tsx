@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Loader2, LogOut, PencilLine, Plus, RefreshCw, Search, Shield, Trash2 } from "lucide-react";
+import { Loader2, LogOut, PencilLine, Plus, Search, Shield, Trash2 } from "lucide-react";
 import { Session } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { categories, type Vendor, type VendorCategory, eventInfo } from "@/data/vendors";
-import { deleteVendor, fetchVendors, seedVendorCatalog, upsertVendor } from "@/lib/vendor-store";
+import { deleteVendor, fetchVendors, upsertVendor } from "@/lib/vendor-store";
 import { hasSupabaseConfig, supabase } from "@/lib/supabase";
 
 const VENDOR_ASSET_BUCKET = "vendor-assets";
@@ -332,17 +332,6 @@ const Admin = () => {
     setIsDialogOpen(true);
   };
 
-  const refreshVendors = async () => {
-    try {
-      setLoadingVendors(true);
-      setVendors(await fetchVendors());
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to refresh vendors.");
-    } finally {
-      setLoadingVendors(false);
-    }
-  };
-
   const handleSignIn = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -433,18 +422,6 @@ const Admin = () => {
       toast.success(`${vendor.name} deleted.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to delete vendor.");
-    }
-  };
-
-  const handleSeed = async () => {
-    try {
-      setLoadingVendors(true);
-      setVendors(await seedVendorCatalog());
-      toast.success("Seed vendors synced to Supabase.");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to seed vendors.");
-    } finally {
-      setLoadingVendors(false);
     }
   };
 
@@ -548,14 +525,6 @@ const Admin = () => {
             <p className="text-sm text-muted-foreground">{eventInfo.name}</p>
           </div>
           <div className="flex flex-wrap gap-3">
-            <Button variant="outline" onClick={() => void refreshVendors()} disabled={loadingVendors}>
-              {loadingVendors ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-              Refresh vendors
-            </Button>
-            <Button variant="outline" onClick={handleSeed} disabled={loadingVendors}>
-              {loadingVendors ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-              Sync seed vendors
-            </Button>
             <Button variant="outline" onClick={handleSignOut}>
               <LogOut className="mr-2 h-4 w-4" /> Sign out
             </Button>

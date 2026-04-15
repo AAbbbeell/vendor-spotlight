@@ -376,10 +376,42 @@ const Admin = () => {
           };
         });
 
-        const merged = { ...localParsed, ...cloudPresets };
+        const merged = { ...cloudPresets, ...localParsed };
         setTemplatePresets(merged);
         setTemplatePresetNames(Object.keys(merged).sort((a, b) => a.localeCompare(b)));
         localStorage.setItem(TEMPLATE_PRESET_STORAGE_KEY, JSON.stringify(merged));
+
+        const keysToSync = Object.keys(localParsed).filter((name) => {
+          if (!cloudPresets[name]) {
+            return true;
+          }
+
+          return JSON.stringify(localParsed[name]) !== JSON.stringify(cloudPresets[name]);
+        });
+
+        if (keysToSync.length > 0) {
+          const rows = keysToSync.map((name) => {
+            const preset = localParsed[name];
+
+            return {
+              user_id: session.user.id,
+              name,
+              text_layers: preset.textLayers,
+              image_layers: preset.imageLayers,
+              template_image_data_url: preset.templateImageDataUrl ?? null,
+              template_image_name: preset.templateImageName ?? null,
+              template_image_type: preset.templateImageType ?? null,
+            };
+          });
+
+          const { error: syncError } = await supabase
+            .from(TEMPLATE_PRESET_TABLE)
+            .upsert(rows, { onConflict: "user_id,name" });
+
+          if (!syncError) {
+            toast.success("Existing local presets synced to your account.");
+          }
+        }
       } catch {
         setTemplatePresets({});
         setTemplatePresetNames([]);

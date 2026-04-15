@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Download, Loader2, LogOut, PencilLine, Plus, Search, Shield, Trash2 } from "lucide-react";
+import { Download, Image, Loader2, LogOut, PencilLine, Plus, Search, Shield, Trash2 } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
 import { Session } from "@supabase/supabase-js";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -226,6 +227,8 @@ const toVendor = (form: VendorFormState): Vendor => ({
 });
 
 const Admin = () => {
+  const location = useLocation();
+  const isTemplateOnlyView = location.pathname === "/admin/template-editor";
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [authEmail, setAuthEmail] = useState("");
@@ -907,43 +910,63 @@ const Admin = () => {
         <div className="container py-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <p className="text-sm uppercase tracking-[0.24em] text-muted-foreground">Admin dashboard</p>
-            <h1 className="font-display text-3xl font-bold text-foreground">Vendor manager</h1>
+            <h1 className="font-display text-3xl font-bold text-foreground">
+              {isTemplateOnlyView ? "Template image editor" : "Vendor manager"}
+            </h1>
             <p className="text-sm text-muted-foreground">{eventInfo.name}</p>
           </div>
           <div className="flex flex-wrap gap-3">
+            {isTemplateOnlyView ? (
+              <Button variant="outline" asChild>
+                <Link to="/admin">
+                  <PencilLine className="mr-2 h-4 w-4" /> Vendor manager
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="outline" asChild>
+                <Link to="/admin/template-editor">
+                  <Image className="mr-2 h-4 w-4" /> Template editor
+                </Link>
+              </Button>
+            )}
             <Button variant="outline" onClick={handleSignOut}>
               <LogOut className="mr-2 h-4 w-4" /> Sign out
             </Button>
-            <Button onClick={openNewVendor}>
-              <Plus className="mr-2 h-4 w-4" /> New vendor
-            </Button>
+            {!isTemplateOnlyView && (
+              <Button onClick={openNewVendor}>
+                <Plus className="mr-2 h-4 w-4" /> New vendor
+              </Button>
+            )}
           </div>
         </div>
       </div>
 
       <main className="container py-10 space-y-8">
-        <div className="grid gap-4 md:grid-cols-3">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Total vendors</CardDescription>
-              <CardTitle className="text-3xl">{vendors.length}</CardTitle>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Featured vendors</CardDescription>
-              <CardTitle className="text-3xl">{featuredCount}</CardTitle>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Supabase status</CardDescription>
-              <CardTitle className="text-xl">Connected</CardTitle>
-            </CardHeader>
-          </Card>
-        </div>
+        {!isTemplateOnlyView && (
+          <div className="grid gap-4 md:grid-cols-3">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Total vendors</CardDescription>
+                <CardTitle className="text-3xl">{vendors.length}</CardTitle>
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Featured vendors</CardDescription>
+                <CardTitle className="text-3xl">{featuredCount}</CardTitle>
+              </CardHeader>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Supabase status</CardDescription>
+                <CardTitle className="text-xl">Connected</CardTitle>
+              </CardHeader>
+            </Card>
+          </div>
+        )}
 
-        <Card>
+        {isTemplateOnlyView && (
+          <Card>
           <CardHeader>
             <CardTitle>Template image editor</CardTitle>
             <CardDescription>
@@ -1293,14 +1316,16 @@ const Admin = () => {
               </div>
             </div>
           </CardContent>
-        </Card>
+          </Card>
+        )}
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Vendor library</CardTitle>
-            <CardDescription>Search, edit, add, or remove vendors from the event catalog.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
+        {!isTemplateOnlyView && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Vendor library</CardTitle>
+              <CardDescription>Search, edit, add, or remove vendors from the event catalog.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div className="relative max-w-xl w-full">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -1362,8 +1387,9 @@ const Admin = () => {
                 })}
               </div>
             )}
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
+        )}
       </main>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>

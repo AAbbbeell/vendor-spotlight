@@ -30,4 +30,3 @@ on storage.objects
 for delete
 to authenticated
 using (bucket_id = 'vendor-assets');
-12345
